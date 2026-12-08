@@ -47,20 +47,6 @@ test('roles', async () => {
   assert.equal((await j('PATCH', '/api/settings/site', { phone: 'x' }, S)).s, 403);
   assert.equal((await j('DELETE', '/api/leads/x', null, S)).s, 403);
 });
-test('partner photo + ID upload, staff-only view, deleted after decision', async () => {
-  const img = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex').toString('base64');
-  const p = await j('POST', '/api/public/partners', { name: 'Riya', phone: '9876543210', age: 26, idType: 'pan', idLast4: '1234', styles: ['Snow'] });
-  assert.ok(p.b.id);
-  assert.equal((await j('POST', `/api/public/partners/${p.b.id}/docs`, { photo: img })).s, 400);
-  assert.equal((await j('POST', `/api/public/partners/${p.b.id}/docs`, { photo: img, idFront: img, selfie: img })).s, 200);
-  assert.equal((await j('POST', `/api/public/partners/${p.b.id}/docs`, { photo: img, idFront: img, selfie: img })).s, 403);
-  const doc = await fetch(`${base}/api/partner-docs/${p.b.id}/idFront.png`); assert.equal(doc.status, 401);
-  const ok = await fetch(`${base}/api/partner-docs/${p.b.id}/idFront.png`, { headers: H }); assert.equal(ok.status, 200);
-  assert.equal((await fetch(`${base}/api/public/partners/${p.b.id}/photo`)).status, 404);
-  await j('PATCH', `/api/partners/${p.b.id}`, { status: 'Verified' }, H);
-  assert.equal((await fetch(`${base}/api/partner-docs/${p.b.id}/idFront.png`, { headers: H })).status, 404);
-  assert.equal((await fetch(`${base}/api/public/partners/${p.b.id}/photo`)).status, 200);
-});
 test('payment proof: submit, validation, duplicate UTR, approve → payment + receipt + stage, reject', async () => {
   const img = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex').toString('base64');
   const b = await j('POST', '/api/public/bookings', { name: 'Ravi Kumar', phone: '9812345678', pkg: 'goa-getaway', date: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10), ad: 4 }); const ref = b.b.ref;
@@ -149,7 +135,7 @@ test('SEO: templates seeded, overrides, redirects validation, catalog carries ov
 test('website data API: everything the Next.js site renders from', async () => {
   const r = await fetch(base + '/api/public/site'); assert.equal(r.status, 200); const etag = r.headers.get('etag'); assert.ok(etag);
   const s = await r.json();
-  for (const k of ['CONFIG', 'DEST', 'THEMES', 'PKG', 'STATIC', 'GUIDES', 'STATES', 'PLACES', 'BUDDIES', 'REELS']) assert.ok(s.model[k], 'model has ' + k);
+  for (const k of ['CONFIG', 'DEST', 'THEMES', 'PKG', 'STATIC', 'GUIDES', 'STATES', 'PLACES', 'REELS']) assert.ok(s.model[k], 'model has ' + k);
   const pkg = s.model.PKG.find(p => p.id === 'kashmir-paradise'); assert.equal(pkg.title, 'Kashmir Paradise'); assert.ok(pkg.plan && pkg.plan.length >= 5);
   assert.ok(s.model.PKG.length > 100); assert.ok(Array.isArray(s.blocked)); assert.ok(Array.isArray(s.reviews));
   /* unchanged content: 304 for the same version; the version document matches */

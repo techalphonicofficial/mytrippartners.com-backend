@@ -6,7 +6,6 @@ const { S, now, isDate } = require('../utils/common');
 const { badRequest, forbidden, notFound } = require('../utils/errors');
 const Activity = require('./ActivityService');
 const AuthService = require('./AuthService');
-const PartnerService = require('./PartnerService');
 const BookingService = require('./BookingService');
 const Departures = require('./DepartureService');
 const { addDays } = require('../content/departureRules');
@@ -121,7 +120,6 @@ const RecordService = {
       if (id === staff.id && (b.active === false || (b.role && b.role !== 'admin'))) throw badRequest('You cannot disable or demote your own account.');
       if (b.email) { b.email = String(b.email).toLowerCase(); const other = await repos.staff.findBy('email', b.email); if (other && other.id !== id) throw badRequest('A staff member with this email exists.'); }
     }
-    if (col === 'partners') b = await PartnerService.applyDecision(id, b);
     if (col === 'customers') b = { ...('active' in b ? { active: !!b.active } : {}), ...('name' in b ? { name: S(b.name, 80) } : {}) }; /* the verified number / email never changes */
     if (col === 'coupons' && b.code != null) { b.code = S(b.code, 30).toUpperCase(); const other = await repos.coupons.findBy('code', b.code); if (other && other.id !== id) throw badRequest('A coupon with this code already exists.'); }
     if (col === 'redirects' && (b.from != null || b.to != null)) {

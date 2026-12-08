@@ -40,7 +40,7 @@ const customer = asyncHandler(async (req, res, next) => { req.customerToken = cu
 /* JSON body limits: document uploads get more room */
 const bodyLimits = express => {
   const small = express.json({ limit: '200kb' }), docs = express.json({ limit: '9mb' }), content = express.json({ limit: '2mb' });
-  return (req, res, next) => (/^\/api\/public\/(partners\/[^/]+\/docs|bookings\/[^/]+\/proof|me\/partner\/profile)$/.test(req.path) ? docs : req.path.startsWith('/api/content') ? content : small)(req, res, next);
+  return (req, res, next) => (/^\/api\/public\/(bookings\/[^/]+\/proof|me\/partner\/profile)$/.test(req.path) ? docs : req.path.startsWith('/api/content') ? content : small)(req, res, next);
 };
 
 function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-vars

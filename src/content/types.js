@@ -153,14 +153,6 @@ const TYPES = {
     toSite: d => [d.title, d.sections.map(s => [s.heading, s.body])],
   },
 
-  faqs: {
-    label: 'Feature FAQs', table: 'faqs', title: 'question', group: 'Editorial',
-    fields: [id(), f('group', 'faq_group', 'enum', { required: true, values: ['partner', 'partner-safety'], labels: { partner: 'Travel Partner', 'partner-safety': 'Travel Partner — safety & verification' } }),
-      f('question', 'question', 'string', { required: true, max: 300 }), f('answer', 'answer', 'text')],
-    fromSite: (o, group, i) => ({ id: `${group}-${i + 1}`, group, question: o[0], answer: o[1] }),
-    toSite: d => [d.question, d.answer],
-  },
-
   reels: {
     label: 'Video reels', table: 'reels', title: 'title', group: 'Media',
     fields: [id(), f('destinationId', 'destination_id', 'ref', { required: true, ref: 'destinations', label: 'Destination' }),
@@ -174,21 +166,6 @@ const TYPES = {
     fields: [id(), f('date', 'holiday_date', 'date', { required: true }), f('label', 'label', 'string', { required: true, max: 80 }), f('note', 'note', 'string', { max: 300 })],
     fromSite: o => ({ id: 'lw-' + o[0], date: o[0], label: o[1], note: o[2] }),
     toSite: d => [d.date, d.label, d.note],
-  },
-
-  samplePartners: {
-    label: 'Sample travel partners', table: 'sample_partners', title: 'name', group: 'Media',
-    fields: [
-      id(), f('name', 'name', 'string', { required: true, max: 80 }), f('gender', 'gender', 'enum', { values: ['Male', 'Female', 'Other'] }), f('age', 'age', 'int', { min: 18, max: 99 }),
-      f('city', 'city', 'string', { max: 80 }), f('languages', 'languages', 'json', { label: 'Languages (list)' }), f('travelStyle', 'travel_style', 'string', { max: 160 }),
-      f('trips', 'trips', 'json', { label: 'Planned trips ([destination, month] pairs)' }), f('about', 'about', 'text'),
-      f('interests', 'interests', 'json', { label: 'Interests (list)' }), f('verified', 'verified', 'json', { label: 'Verified badges (list)' }),
-      f('responseTime', 'response_time', 'string', { max: 80 }), f('budget', 'budget', 'string', { max: 40 }), f('pace', 'pace', 'string', { max: 40 }),
-      f('diet', 'diet', 'string', { max: 40 }), f('smoker', 'smoker', 'bool'), f('drinks', 'drinks', 'string', { max: 40 }), f('homeCity', 'home_city', 'string', { max: 80, label: 'Travels from' }),
-      f('selfieVerified', 'selfie_verified', 'bool', { nullable: true }), f('joined', 'joined', 'string', { max: 40 }), f('womenOnly', 'women_only', 'bool', { nullable: true, label: 'Women-only trips' }),
-    ],
-    fromSite: o => ({ id: o.id, name: o.name, gender: o.g, age: o.age, city: o.city, languages: o.lang, travelStyle: o.style, trips: o.trips, about: o.about, interests: o.int, verified: o.ver, responseTime: o.resp, budget: o.bud, pace: o.pace, diet: o.diet, smoker: !!o.smoke, drinks: o.drink, homeCity: o.from, selfieVerified: nn(o.selfie), joined: o.joined, womenOnly: nn(o.womenOnly) }),
-    toSite: d => ({ id: d.id, name: d.name, g: d.gender, age: d.age, city: d.city, lang: d.languages, style: d.travelStyle, trips: d.trips, about: d.about, int: d.interests, ver: d.verified, resp: d.responseTime, bud: d.budget, pace: d.pace, diet: d.diet, smoke: d.smoker, drink: d.drinks, from: d.homeCity, ...opt('selfie', d.selfieVerified), joined: d.joined, ...opt('womenOnly', d.womenOnly) }),
   },
 };
 

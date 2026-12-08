@@ -72,28 +72,6 @@ const COLLECTIONS = {
     fields: [F('name', 'name'), F('city', 'city'), F('pkg', 'package_id'), F('trip', 'trip'), F('rating', 'rating', 'int', { def: 5 }), F('text', 'text'),
       F('status', 'status', 'str', { def: 'Pending' }), F('bookingRef', 'booking_ref')],
   },
-  partners: {
-    table: 'partners',
-    fields: [F('name', 'name'), F('g', 'gender'), F('city', 'city'), F('phone', 'phone'), F('email', 'email'), F('dest', 'destination_id'), F('month', 'travel_month'),
-      F('bud', 'budget'), F('look', 'looking_for'), F('about', 'about'), F('pace', 'pace'), F('diet', 'diet'), F('phvis', 'photo_visibility'), F('idType', 'id_type'),
-      F('idLast4', 'id_last4'), F('age', 'age', 'int', { def: 18 }), F('seat', 'needs_seat', 'bool'), F('share', 'share_room', 'bool'), F('women', 'women_only', 'bool'),
-      F('smoke', 'smoker', 'bool'), F('status', 'status', 'str', { def: 'Verification pending' }), F('docsAt', 'docs_at', 'str', { opt: true }), F('docsDeleted', 'docs_deleted_at', 'str', { opt: true })],
-    derived: { phone_digits: d => digits(d.phone) },
-    children: {
-      styles: { table: 'partner_styles', fk: 'partner_id', scalar: F('style', 'style') },
-      docs: { table: 'partner_documents', fk: 'partner_id', fields: [F('key', 'doc_key'), F('file', 'file'), F('size', 'size', 'int')] },
-    },
-  },
-  partner_requests: {
-    table: 'partner_requests',
-    fields: [F('to', 'to_member'), F('trip', 'trip'), F('month', 'travel_month'), F('msg', 'message'), F('seat', 'needs_seat', 'bool'), F('room', 'room'),
-      F('status', 'status', 'str', { def: 'Awaiting response' }), F('fromPhone', 'from_phone')],
-  },
-  proposals: {
-    table: 'proposals',
-    fields: [F('pkg', 'package_id'), F('partner', 'partner'), F('month', 'travel_month'), F('hotel', 'hotel'), F('seat', 'needs_seat', 'bool'), F('room', 'room'),
-      F('pay', 'pay_split'), F('total', 'total', 'int'), F('you', 'you_pay', 'int'), F('them', 'partner_pays', 'int'), F('status', 'status', 'str', { def: 'Waiting for partner' })],
-  },
   settings: {
     table: 'settings', document: true, /* key/value configuration: whole record kept in `data` */
   },

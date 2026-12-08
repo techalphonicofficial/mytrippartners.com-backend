@@ -1,7 +1,6 @@
 /* Dashboard endpoints: generic collections, files, payment-proof decisions, CSV export, SEO. */
 const RecordService = require('../services/RecordService');
 const BookingService = require('../services/BookingService');
-const PartnerService = require('../services/PartnerService');
 const SeoService = require('../services/SeoService');
 const Activity = require('../services/ActivityService');
 const NotifyService = require('../services/NotifyService');
@@ -22,10 +21,6 @@ module.exports = {
     const r = await RecordService.exportCsv(req.staff, req.params.col);
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${r.filename}"` });
     res.send(r.body);
-  },
-  async partnerDoc(req, res) {
-    if (!['admin', 'ops'].includes(req.staff.role)) throw forbidden('Only admin or operations can view identity documents.');
-    privateFile(res, await PartnerService.documentFile(req.staff, req.params.id, req.params.file));
   },
   async paymentProof(req, res) {
     if (!can(req.staff, 'bookings', 'r')) throw forbidden();

@@ -62,8 +62,8 @@ const ic = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidde
 /* ---------- roles & domain constants ---------- */
 const PERM = {
   admin: '*',
-  sales: { leads: 'rw', bookings: 'rw', departures: 'r', packages: 'r', coupons: 'r', partners: 'r', partner_requests: 'r', proposals: 'r', reviews: 'r', settings: 'r', activity: 'r', seo_pages: 'r', seo_templates: 'r', redirects: 'r', content: 'r', customers: 'r', notifications: 'r' },
-  ops: { leads: 'r', bookings: 'rw', departures: 'rwd', packages: 'rw', coupons: 'rw', partners: 'rw', partner_requests: 'rw', proposals: 'rw', reviews: 'rw', settings: 'r', activity: 'r', seo_pages: 'rw', seo_templates: 'rw', redirects: 'rwd', content: 'rwd', customers: 'r', notifications: 'r' },
+  sales: { leads: 'rw', bookings: 'rw', departures: 'r', packages: 'r', coupons: 'r', partners: 'r', reviews: 'r', settings: 'r', activity: 'r', seo_pages: 'r', seo_templates: 'r', redirects: 'r', content: 'r', customers: 'r', notifications: 'r' },
+  ops: { leads: 'r', bookings: 'rw', departures: 'rwd', packages: 'rw', coupons: 'rw', partners: 'rw', reviews: 'rw', settings: 'r', activity: 'r', seo_pages: 'rw', seo_templates: 'rw', redirects: 'rwd', content: 'rwd', customers: 'r', notifications: 'r' },
 };
 const can = (col, op) => { if (!ME) return false; const p = PERM[ME.role]; if (p === '*') return true; return !!(p && p[col] && p[col].includes(op)); };
 const LEAD_ST = ['New', 'Contacted', 'Quoted', 'Won', 'Lost'];
@@ -77,9 +77,6 @@ const depState = d => d.state || d.status;
 const depLabel = d => d ? `${fmtD(d.date)}${d.end ? ' – ' + fmtD(d.end) : ''}` : '—';
 /* seat hold of a website booking on a departure */
 const holdChip = b => !b.dep || b.cancelled ? '' : b.holdUntil == null ? `<span class="st ok">${ic('check')}Seats confirmed</span>` : b.holdUntil > Date.now() ? `<span class="st warn">${ic('clock')}Seats held till ${new Date(b.holdUntil).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span>` : `<span class="st bad">${ic('x')}Seat hold expired</span>`;
-const PARTNER_ST = ['Verification pending', 'Verified', 'Rejected', 'Hidden'];
-const REQ_ST = ['Awaiting response', 'Accepted', 'Declined', 'Closed'];
-const PROP_ST = ['Waiting for partner', 'Both agreed', 'Converted to booking', 'Declined'];
 const REV_ST = ['Pending', 'Published', 'Hidden'];
 const PAY_MODES = ['UPI', 'Bank transfer', 'Card', 'Cash', 'Cheque'];
 const SOURCES = ['Website enquiry', 'Plan My Trip', 'Booking form', 'WhatsApp', 'Phone call', 'Walk-in', 'Travel Partner', 'Referral', 'Website'];
@@ -238,10 +235,6 @@ const Mock = (() => {
     bookings.sort((a, b) => b.created.localeCompare(a.created));
     const deps = CAT.departures.map((d, i) => { const seats = pick([16, 20, 24, 30]), booked = Math.min(seats, int(2, seats)); return { id: 'DP' + i, pkg: d.pkg, pkgTitle: pkgTitle(d.pkg), date: d.date, seats, booked, status: booked >= seats ? 'Sold out' : booked >= seats * .75 ? 'Filling fast' : 'Open', captain: rnd() < .5 ? pick(['Captain A', 'Captain B', 'Captain C']) : '', note: '', created: iso(30), updated: iso(30) }; });
     const coupons = [...CAT.coupons.map(c => ({ ...c, id: 'C' + c.code, validTill: '', active: true })), { id: 'CSAMPLE10', code: 'SAMPLE10', pct: 10, desc: 'Sample coupon (demo only)', maxDays: 0, validTill: addDays(today(), 60), active: false }].map(c => ({ ...c, created: iso(20), updated: iso(20) }));
-    const g = ['M', 'F'];
-    const partners = Array.from({ length: 10 }, (_, i) => { const p = pick(P), gg = g[i % 2]; return { id: 'PR' + i, name: (gg === 'F' ? pick(['Priya', 'Neha', 'Sneha', 'Kavya', 'Isha', 'Meera']) : pick(['Rohit', 'Ankit', 'Rahul', 'Arjun', 'Karan', 'Vikas'])) + ' ' + pick(L)[0] + '.', g: gg, age: int(21, 38), city: pick(CITY), phone: phone(), email: '', dest: p.destName || p.title, month: pick(['Nov 2026', 'Dec 2026', 'Jan 2027']), bud: pick(['Under ₹25k', '₹25k – ₹50k', '₹50k+']), look: pick(['Anyone', 'Male', 'Female']), about: pick(['Love treks and photography.', 'Weekend traveller, easy-going.', 'First solo trip — prefer group departures.', 'Foodie, early riser.']), seat: rnd() < .7, share: rnd() < .4, women: gg === 'F' && rnd() < .5, status: i < 4 ? 'Verification pending' : pick(['Verified', 'Verified', 'Rejected']), created: iso(int(0, 20)), updated: iso(2), demo: true }; });
-    const reqs = Array.from({ length: 6 }, (_, i) => ({ id: 'RQ' + i, to: partners[int(4, 9)].name, from: partners[int(0, 3)].name, trip: pick(P).title, month: pick(['Nov 2026', 'Dec 2026']), msg: 'Hi! Would you like to plan this trip together?', seat: true, room: pick(['separate', 'shared']), status: pick(REQ_ST), fromPhone: '', created: iso(int(0, 12)), updated: iso(1) }));
-    const props = Array.from({ length: 4 }, (_, i) => { const p = pick(P), tot = p.price * 2; return { id: 'JP' + i, pkg: p.id, partner: partners[int(4, 9)].name, month: 'Dec 2026', hotel: 'dlx', seat: true, room: pick(['separate', 'shared']), pay: pick(['split', 'me', 'them']), total: tot, you: tot / 2, them: tot / 2, status: pick(PROP_ST), created: iso(int(0, 10)), updated: iso(1) }; });
     const reviews = [
       ['Sample reviewer 1', 'Delhi', 'kashmir-paradise', 5, 'Sample review text — replace with a genuine customer review before publishing.', 'Published'],
       ['Sample reviewer 2', 'Noida', 'goa-fun', 4, 'Sample review text — hotel and transfers were on time.', 'Published'],
@@ -249,12 +242,12 @@ const Mock = (() => {
       ['Sample reviewer 4', 'Jaipur', 'bali-honeymoon', 3, 'Sample review text — flight timing could be better.', 'Pending']].map(([nm, city, pkg, rating, text, status], i) => ({ id: 'RV' + i, name: nm, city, pkg, trip: pkgTitle(pkg), rating, text, status, created: iso(int(1, 25)), updated: iso(1), demo: true }));
     const settings = [{ id: 'site', ...CAT.config, announcement: '', created: iso(60), updated: iso(60) }];
     const activity = [];
-    [...leads.slice(0, 12).map(l => ['new lead', 'leads', l.id, l.subject, l.created]), ...bookings.slice(0, 6).map(b => ['new booking request', 'bookings', b.id, b.pkgTitle, b.created]), ...partners.slice(0, 4).map(p => ['new partner profile', 'partners', p.id, p.name, p.created])]
+    [...leads.slice(0, 12).map(l => ['new lead', 'leads', l.id, l.subject, l.created]), ...bookings.slice(0, 6).map(b => ['new booking request', 'bookings', b.id, b.pkgTitle, b.created])]
       .sort((a, b) => b[4].localeCompare(a[4])).forEach(([action, col, ref, note, at]) => activity.push({ id: uid('A'), by: 'Website', role: 'public', action, col, ref, note, created: at, updated: at }));
     bookings.forEach(b => { b.proofs = (b.payments || []).filter(x => x.mode === 'UPI').map((x, i) => { const id = 'PF' + uid().slice(0, 6); x.proof = id; x.receipt = 'TPR-' + x.at.slice(2, 4) + x.at.slice(5, 7) + '-' + uid().slice(0, 5); return { id, amount: x.amount, approvedAmount: x.amount, mode: 'UPI', utr: String(x.ref).replace(/\D/g, '').padStart(12, '4'), paidAt: x.at.slice(0, 10), payer: b.name, app: 'Google Pay', status: 'Approved', receipt: x.receipt, by: x.by, decidedAt: x.at, at: x.at, type: 'svg', demo: true }; }); });
     bookings.filter(b => b.status <= 2).slice(0, 4).forEach((b, i) => { const amt = i === 3 ? Math.round(b.adv / 2) : b.adv, utr = String(int(400000000000, 499999999999)), app = pick(['Google Pay', 'PhonePe', 'Paytm']);
       b.proofs = [...(b.proofs || []), { id: 'PF' + uid().slice(0, 6), amount: amt, mode: i === 2 ? 'Bank transfer' : 'UPI', utr: i === 2 ? 'HDFCN5' + utr : utr, paidAt: iso(i).slice(0, 10), payer: b.name, app: i === 2 ? 'Bank app / net banking' : app, note: i === 3 ? 'Paying half now, rest tomorrow' : '', status: 'Pending', at: iso(i * .3), type: 'svg', demoImg: shot(amt, i === 2 ? 'HDFCN5' + utr : utr, i === 2 ? 'Net banking' : app), demo: true }]; });
-    return { v: 2, staff, leads, bookings, departures: deps, packages: [], coupons, partners, partner_requests: reqs, proposals: props, reviews, settings, activity };
+    return { v: 2, staff, leads, bookings, departures: deps, packages: [], coupons, reviews, settings, activity };
   }
   return { call, reset() { db = seed(); save(); }, init };
 })();
@@ -349,7 +342,7 @@ const NAV = [
   ['Main', [['overview', 'Overview', 'home', null], ['leads', 'Leads', 'lead', 'leads'], ['bookings', 'Bookings', 'bag', 'bookings'], ['proofs', 'Payment proofs', 'rupee', 'bookings'], ['departures', 'Departures', 'cal', 'departures'], ['customers', 'Customers', 'users', 'customers']]],
   ['Catalogue', [['packages', 'Packages & prices', 'box', 'packages'], ['coupons', 'Coupons', 'tag', 'coupons'], ['reviews', 'Reviews', 'star', 'reviews']]],
   ['Website', [['content', 'Website content', 'layout', 'content']]],
-  ['Community', [['trip-partner', 'Trip Partner', 'users', 'partners'], ['partners', 'Travel Partner (old)', 'users', 'partners']]],
+  ['Community', [['trip-partner', 'Trip Partner', 'users', 'partners']]],
   ['Marketing', [['seo', 'SEO & pSEO', 'globe', 'seo_pages']]],
   ['Admin', [['staff', 'Staff & roles', 'shield', 'staff'], ['settings', 'Site settings', 'gear', 'settings'], ['notifications', 'Notifications', 'mail', 'notifications'], ['activity', 'Activity log', 'clock', 'activity']]],
 ];
@@ -385,7 +378,6 @@ function globalSearch() {
 }
 async function counts() {
   try { if (can('leads', 'r')) { const n = (DATA.leads || []).filter(l => l.status === 'New').length; setCt('leads', n); }
-    if (can('partners', 'r')) setCt('partners', (DATA.partners || []).filter(p => p.status === 'Verification pending').length);
     if (can('bookings', 'r') && DATA.bookings) setCt('proofs', allProofs().filter(x => x.p.status === 'Pending').length);
     if (can('reviews', 'r')) setCt('reviews', (DATA.reviews || []).filter(p => p.status === 'Pending').length); } catch (e) { /* ignore */ }
 }
@@ -410,7 +402,7 @@ const setHash = h => { if (location.hash !== h) history.replaceState(null, '', h
    Overview
    ===================================================================== */
 PAGES.overview = async () => {
-  await load('leads', 'bookings', 'departures', 'partners', 'reviews', 'activity');
+  await load('leads', 'bookings', 'departures', 'reviews', 'activity');
   const L = DATA.leads, B = DATA.bookings.filter(b => !b.cancelled), t = today();
   const inLast = (r, a, b = 0) => { const d = (Date.now() - new Date(r.created)) / DAY; return d < a && d >= b; };
   const nl7 = L.filter(l => inLast(l, 7)).length, nlp = L.filter(l => inLast(l, 14, 7)).length;
@@ -425,7 +417,7 @@ PAGES.overview = async () => {
   const perDay = days.map((d, i) => { const v = L.filter(l => ld(l.created) === d).length; const dt = new Date(d + 'T00:00:00'); return { v, label: dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }), tip: `${dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}|${v} lead${v === 1 ? '' : 's'}`, tick: i % 5 === 4 || i === 29 ? dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '' }; });
   const byDest = {}; B.forEach(b => { const k = (PK(b.pkg) || {}).destName || b.pkgTitle || b.pkg; byDest[k] = (byDest[k] || 0) + (+b.total || 0); });
   const destItems = Object.entries(byDest).map(([label, v]) => ({ label, v })).sort((a, b) => b.v - a.v).slice(0, 7);
-  const pend = DATA.partners.filter(p => p.status === 'Verification pending').length, prev = DATA.reviews.filter(r => r.status === 'Pending').length, pfs = allProofs().filter(x => x.p.status === 'Pending').length;
+  const prev = DATA.reviews.filter(r => r.status === 'Pending').length, pfs = allProofs().filter(x => x.p.status === 'Pending').length;
   const delta = nl7 - nlp;
   $('#page').innerHTML = `
    <div class="kpis">
@@ -439,7 +431,7 @@ PAGES.overview = async () => {
    <div class="g2">
     <div class="card"><h3>Leads per day <span class="sp"></span><span class="muted" style="font:500 12px var(--f)">last 30 days</span></h3>${barChart(perDay, { label: 'Leads per day, last 30 days' })}</div>
     <div class="card"><h3>Lead pipeline <span class="sp"></span><a href="#/leads">Open CRM</a></h3>${hbars(LEAD_ST.map(s => ({ label: s, v: L.filter(l => l.status === s).length })))}
-     ${pend || prev || pfs ? `<div class="sect" style="margin-top:14px"><h4>Needs moderation</h4><div class="rows">${pfs ? `<a href="#/proofs">${ic('rupee')}<span class="sp">Payment proofs to verify</span><b class="num">${pfs}</b></a>` : ''}${pend ? `<a href="#/partners">${ic('users')}<span class="sp">Travel Partner profiles to verify</span><b class="num">${pend}</b></a>` : ''}${prev ? `<a href="#/reviews">${ic('star')}<span class="sp">Reviews waiting to publish</span><b class="num">${prev}</b></a>` : ''}</div></div>` : ''}</div>
+     ${prev || pfs ? `<div class="sect" style="margin-top:14px"><h4>Needs moderation</h4><div class="rows">${pfs ? `<a href="#/proofs">${ic('rupee')}<span class="sp">Payment proofs to verify</span><b class="num">${pfs}</b></a>` : ''}${prev ? `<a href="#/reviews">${ic('star')}<span class="sp">Reviews waiting to publish</span><b class="num">${prev}</b></a>` : ''}</div></div>` : ''}</div>
    </div>
    <div class="g3">
     <div class="card"><h3>${ic('clock')} Follow-ups due <span class="sp"></span><a href="#/leads">All leads</a></h3><div class="rows">${due.slice(0, 7).map(l => `<a href="#/leads/${esc(l.id)}"><span class="av" style="width:30px;height:30px;font-size:11px">${esc(initials(l.name))}</span><span class="sp"><b>${esc(l.name)}</b><small>${esc(l.subject)}</small></span>${l.followup < t ? `<span class="st bad">${ic('alert')}${-daysTo(l.followup)}d overdue</span>` : `<span class="st warn">${ic('clock')}Today</span>`}</a>`).join('') || '<p class="muted">No follow-ups due. 🎉</p>'}</div></div>
@@ -456,7 +448,7 @@ PAGES.overview = async () => {
 /* =====================================================================
    Leads
    ===================================================================== */
-const F = { leads: { tab: 'all', q: '', src: '', who: '' }, bookings: { tab: 'all', q: '' }, deps: { tab: 'upcoming', q: '' }, pkgs: { tab: 'all', q: '' }, partners: { tab: 'profiles' }, act: { col: '' }, cust: { q: '' }, nt: { status: '', channel: '', q: '' } };
+const F = { leads: { tab: 'all', q: '', src: '', who: '' }, bookings: { tab: 'all', q: '' }, deps: { tab: 'upcoming', q: '' }, pkgs: { tab: 'all', q: '' }, act: { col: '' }, cust: { q: '' }, nt: { status: '', channel: '', q: '' } };
 PAGES.leads = async id => {
   await load('leads', 'staff');
   const draw = () => {
@@ -819,62 +811,6 @@ PAGES.packages = async id => {
 };
 
 /* =====================================================================
-   Travel Partner moderation
-   ===================================================================== */
-PAGES.partners = async () => {
-  await load('partners', 'partner_requests', 'proposals');
-  const draw = () => {
-    const f = F.partners, w = can('partners', 'w');
-    const tabs = [['profiles', 'Profiles', DATA.partners.length], ['requests', 'Partner requests', DATA.partner_requests.length], ['proposals', 'Joint booking proposals', DATA.proposals.length]];
-    let body = '';
-    if (f.tab === 'profiles') body = table({ id: 'prof', rows: DATA.partners, open: r => r.id, empty: 'No profiles yet.', cols: [
-      { k: 'name', label: 'Traveller', sort: true, html: r => `<b>${esc(r.name)}</b><small>${esc(r.g === 'F' ? 'Female' : r.g === 'M' ? 'Male' : r.g || '')}${r.age ? ', ' + r.age : ''} · ${esc(r.city)}</small>` },
-      { k: 'dest', label: 'Wants to go', sort: true, html: r => `${esc(DN(r.dest))}<small>${esc(r.month)} · ${esc(r.bud || '')}</small>` },
-      { k: 'pref', label: 'Preferences', html: r => [r.seat && 'Seat together', r.share ? 'Open to sharing room' : 'Separate room', r.women && 'Women-only'].filter(Boolean).map(x => `<span class="pill">${x}</span>`).join(' ') },
-      { k: 'status', label: 'Status', sort: true, html: r => chip(r.status) },
-      { k: 'created', label: 'Joined', sort: true, html: r => ago(r.created) }] });
-    if (f.tab === 'requests') body = table({ id: 'reqs', rows: DATA.partner_requests, open: r => 'rq:' + r.id, empty: 'No requests yet.', cols: [
-      { k: 'from', label: 'From → To', html: r => `<b>${esc(r.from || 'Website user')}</b> → ${esc(r.to)}` }, { k: 'trip', label: 'Trip', sort: true, html: r => `${esc(r.trip)}<small>${esc(r.month)}</small>` },
-      { k: 'room', label: 'Room', html: r => r.room === 'shared' ? '<span class="pill">Shared if both agree</span>' : '<span class="pill">Separate rooms</span>' }, { k: 'status', label: 'Status', sort: true, html: r => chip(r.status) }, { k: 'created', label: 'Sent', sort: true, html: r => ago(r.created) }] });
-    if (f.tab === 'proposals') body = table({ id: 'props', rows: DATA.proposals, open: r => 'jp:' + r.id, empty: 'No proposals yet.', cols: [
-      { k: 'pkg', label: 'Package', html: r => `<span class="pkgc">${pkgImg(r.pkg)}<span><b>${esc(pkgTitle(r.pkg))}</b><small>with ${esc(r.partner)} · ${esc(r.month)}</small></span></span>` },
-      { k: 'pay', label: 'Payment', html: r => `<span class="pill">${{ split: 'Split 50/50', me: 'Proposer pays both', them: 'Partner pays both', each: 'Each pays own' }[r.pay] || esc(r.pay)}</span>` },
-      { k: 'total', label: 'Total', cls: 'r', sort: true, html: r => `<b class="num">${inr(r.total)}</b>` }, { k: 'status', label: 'Status', sort: true, html: r => chip(r.status) }, { k: 'created', label: 'Created', sort: true, html: r => ago(r.created) }] });
-    $('#page').innerHTML = `<div class="notice">${ic('shield')} Verify identity before marking a profile <b>Verified</b>. Room sharing is only arranged when <b>both</b> travellers have agreed in writing; otherwise book separate rooms.</div>
-     <div class="toolbar"><div class="tabs">${tabs.map(([k, l, n]) => `<button aria-pressed="${f.tab === k}" data-tab="${k}">${l}<small class="num">${n}</small></button>`).join('')}</div><span class="sp"></span><button class="btn g" id="csv">${ic('dl')} CSV</button></div>${body}`;
-    const pg = $('#page');
-    $$('[data-tab]', pg).forEach(b => b.onclick = () => { f.tab = b.dataset.tab; draw(); });
-    $('#csv').onclick = () => csvDownload({ profiles: 'partners', requests: 'partner_requests', proposals: 'proposals' }[f.tab], DATA[{ profiles: 'partners', requests: 'partner_requests', proposals: 'proposals' }[f.tab]]);
-    const open = key => {
-      const [kind, rid] = key.includes(':') ? key.split(':') : ['pf', key];
-      const col = { pf: 'partners', rq: 'partner_requests', jp: 'proposals' }[kind], r = DATA[col].find(x => x.id === rid), STS = { pf: PARTNER_ST, rq: REQ_ST, jp: PROP_ST }[kind];
-      const details = kind === 'pf' ? dl([['Name', esc(r.name)], ['Gender / age', `${esc(r.g)} · ${esc(r.age)}`], ['City', esc(r.city)], ['Mobile', `<span class="num">${esc(r.phone)}</span>`], ['Email', esc(r.email)], ['Destination', esc(DN(r.dest))], ['Month', esc(r.month)], ['Budget', esc(r.bud)], ['Looking for', esc(r.look)], ['About', esc(r.about)], ['Seat together', r.seat ? 'Yes' : 'No'], ['Room sharing', r.share ? 'Open to it (needs both to agree)' : 'Separate room'], ['Women-only', r.women ? 'Yes' : 'No'], ['Pace / food', esc([r.pace, r.diet, r.smoke ? 'Smoker' : (r.pace ? 'Non-smoker' : '')].filter(Boolean).join(' · '))], ['Travel style', esc((r.styles || []).join(', '))], ['Photo visible to', esc({ members: 'All verified members', accepted: 'Only after accepting a request', women: 'Only verified women' }[r.phvis] || '')], ['ID', r.idType ? `${esc({ aadhaar: 'Aadhaar (masked)', pan: 'PAN', passport: 'Passport', dl: 'Driving licence', voter: 'Voter ID' }[r.idType] || r.idType)} ••••${esc(r.idLast4 || '')}` : '']]) + docsBlock(r)
-        : kind === 'rq' ? dl([['From', esc(r.from || 'Website user')], ['To', esc(r.to)], ['Trip', esc(r.trip)], ['Month', esc(r.month)], ['Message', esc(r.msg)], ['Seats together', r.seat ? 'Yes' : 'No'], ['Room', r.room === 'shared' ? 'Shared — only if both agree' : 'Separate']])
-          : dl([['Package', esc(pkgTitle(r.pkg))], ['Partner', esc(r.partner)], ['Month', esc(r.month)], ['Hotel', esc(HOTEL[r.hotel] || r.hotel)], ['Seats together', r.seat ? 'Yes' : 'No'], ['Room', r.room === 'shared' ? 'Shared — only if both agree' : 'Separate'], ['Total', inr(r.total)], ['Proposer pays', inr(r.you)], ['Partner pays', inr(r.them)]]);
-      openDrawer({ pf: 'Partner profile', rq: 'Partner request', jp: 'Joint booking proposal' }[kind], `${chip(r.status)}${details}
-        ${w ? `<div class="sect"><h4>Update status</h4><div class="acts">${STS.map(s => `<button class="btn ${s === r.status ? '' : 'g'} sm" data-st="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ''}
-        ${kind === 'pf' && r.phone ? `<div class="acts"><a class="btn wa sm" href="${wa(r.phone, `Hi ${r.name.split(' ')[0]}, this is TripPartner verifying your Travel Partner profile.`)}" target="_blank" rel="noopener">${ic('wa')} Verify on WhatsApp</a></div>` : ''}
-        ${kind === 'jp' && w && r.status === 'Both agreed' ? `<div class="acts"><button class="btn o sm" id="mk">${ic('bag')} Create booking</button></div>` : ''}
-        ${ME.role === 'admin' ? '<div class="sect"><div class="acts"><button class="btn d sm" id="del">Delete</button></div></div>' : ''}`, root => {
-        $$('[data-st]', root).forEach(b => b.onclick = async () => { try { await api.update(col, rid, { status: b.dataset.st }); toast('Status updated'); closeDrawer(); await load(col); draw(); } catch (e) { fail(e); } });
-        const mk = $('#mk', root); if (mk) mk.onclick = async () => { try { await api.update(col, rid, { status: 'Converted to booking' }); } catch (e) { /* ignore */ } bookingForm({ pkg: r.pkg, ad: 2, total: r.total }); };
-        const del = $('#del', root); if (del) del.onclick = async () => { if (!confirmInline(del)) return; try { await api.remove(col, rid); toast('Deleted'); closeDrawer(); await load(col); draw(); } catch (e) { fail(e); } };
-      });
-    };
-    ['prof', 'reqs', 'props'].forEach(t => bindTable(pg, t, draw, open));
-  };
-  draw();
-};
-
-function docsBlock(r) {
-  const L = { photo: 'Profile photo', idFront: 'ID — front', idBack: 'ID — back', selfie: 'Selfie' };
-  const docs = r.docs || [], canSee = ['admin', 'ops'].includes(ME.role);
-  if (MODE === 'demo') return `<div class="sect"><h4>Photo &amp; identity documents</h4><p class="muted" style="font-size:13px">${r.demo ? 'Sample profile — no documents in demo mode.' : 'Documents appear here when the website is connected to the backend.'} Uploaded ID images are visible to Admin and Operations only, and are deleted automatically when you mark the profile Verified or Rejected.</p></div>`;
-  return `<div class="sect"><h4>Photo &amp; identity documents</h4>${docs.length ? (canSee ? `<div class="docs">${docs.map(d => `<a href="${API_BASE}partner-docs/${encodeURIComponent(r.id)}/${encodeURIComponent(d.file)}" target="_blank" rel="noopener"><img src="${API_BASE}partner-docs/${encodeURIComponent(r.id)}/${encodeURIComponent(d.file)}" alt="${esc(L[d.key] || d.key)}" loading="lazy"><span>${esc(L[d.key] || d.key)}</span></a>`).join('')}</div>` : '<p class="muted">Only Admin and Operations can view identity documents.</p>') : `<p class="muted" style="font-size:13px">${r.docsDeleted ? 'ID documents were deleted on ' + fmtDT(r.docsDeleted) + ' after the decision.' : 'No documents uploaded yet.'}</p>`}
-   <p class="muted" style="font-size:12px">Check: name and photo on ID match the selfie, age 18+, ID not expired, Aadhaar is masked. ID images are deleted automatically when you choose Verified or Rejected; every view is logged.</p></div>`;
-}
-
-/* =====================================================================
    Coupons
    ===================================================================== */
 PAGES.coupons = async () => {
@@ -937,7 +873,7 @@ PAGES.reviews = async () => {
    ===================================================================== */
 PAGES.staff = async () => {
   await load('staff');
-  const ROLE = { admin: 'Admin — everything, incl. staff & settings', sales: 'Sales — leads & bookings', ops: 'Operations — bookings, departures, packages, partners, coupons, reviews' };
+  const ROLE = { admin: 'Admin — everything, incl. staff & settings', sales: 'Sales — leads & bookings', ops: 'Operations — bookings, departures, packages, Trip Partner, coupons, reviews' };
   const draw = () => {
     $('#page').innerHTML = `<div class="g2e">${Object.entries(ROLE).map(([k, v]) => `<div class="card" style="padding:12px 16px"><b style="text-transform:capitalize">${k}</b><p class="muted" style="margin:2px 0 0;font-size:13px">${v.split('— ')[1]}</p></div>`).join('')}</div>
      <div class="toolbar"><span class="sp"></span>${can('staff', 'w') ? `<button class="btn" id="add">${ic('plus')} Add staff</button>` : ''}</div>
@@ -982,7 +918,7 @@ PAGES.settings = async () => {
     ${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save settings</button></div>' : ''}
     ${String(s.phone || '').includes('00000') ? `<p class="notice" style="margin-top:12px;background:var(--amber-soft)">${ic('alert')} The phone and WhatsApp numbers are still placeholders. Add your real numbers before going live.</p>` : ''}</form>
    <div style="display:grid;gap:18px;align-content:start">
-    <form class="card" id="bs"><h3>${ic('cal')} Bookings &amp; seats</h3><div class="fg">${fld('Advance at booking (%)', 'advancePct', s.advancePct ?? 20, 'number', 'min="1" max="100" ' + dis)}${fld('Hold seats without payment (minutes)', 'holdMinutes', s.holdMinutes ?? 60, 'number', 'min="5" max="10080" ' + dis)}${fld('Close bookings (days before departure)', 'bookCloseDays', s.bookCloseDays ?? 2, 'number', 'min="0" max="60" ' + dis)}${fld('GST on trips (%)', 'gstPct', s.gstPct ?? 5, 'number', 'min="0" max="28" ' + dis)}</div><p class="muted" style="font-size:12.5px">A website booking on a departure keeps its seats for the hold time; once the customer sends a payment proof (or you record a payment) the seats stay booked until the booking is cancelled. A departure’s own “Booking closes on” date overrides the days-before rule.</p><h3 style="margin-top:14px">${ic('users')} Website menu</h3><div>${chk('Show the old “Travel Partner” menu in the header (the new “Partner Trips” menu is always shown)', 'oldPartnerMenu', !!s.oldPartnerMenu)}</div>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
+    <form class="card" id="bs"><h3>${ic('cal')} Bookings &amp; seats</h3><div class="fg">${fld('Advance at booking (%)', 'advancePct', s.advancePct ?? 20, 'number', 'min="1" max="100" ' + dis)}${fld('Hold seats without payment (minutes)', 'holdMinutes', s.holdMinutes ?? 60, 'number', 'min="5" max="10080" ' + dis)}${fld('Close bookings (days before departure)', 'bookCloseDays', s.bookCloseDays ?? 2, 'number', 'min="0" max="60" ' + dis)}${fld('GST on trips (%)', 'gstPct', s.gstPct ?? 5, 'number', 'min="0" max="28" ' + dis)}</div><p class="muted" style="font-size:12.5px">A website booking on a departure keeps its seats for the hold time; once the customer sends a payment proof (or you record a payment) the seats stay booked until the booking is cancelled. A departure’s own “Booking closes on” date overrides the days-before rule.</p>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
     <form class="card" id="nf"><h3>${ic('mail')} Notifications</h3><p class="muted" style="font-size:12.5px;margin-top:0">Customers get an email (and WhatsApp, when turned on) for their booking, payments, stage changes and login codes. Staff alerts (new booking, enquiry, payment proof) go to the address below. Every message is listed under Admin → Notifications.</p><div class="fg">${fld('Staff alert email', 'notifyEmail', s.notifyEmail || '', 'email', `placeholder="${esc(s.email || 'bookings@yourdomain.com')}" ` + dis)}</div><div style="margin-top:10px">${chk('Send WhatsApp messages to customers (needs the WhatsApp API keys on the server; until then messages are skipped)', 'waEnabled', !!s.waEnabled)}</div>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
     <form class="card" id="pw"><h3>${ic('shield')} My password</h3><div class="fg">${fld('Current password', 'current', '', 'password', 'autocomplete="current-password" required')}${fld('New password (8+ characters)', 'next', '', 'password', 'autocomplete="new-password" required minlength="8"')}</div><div class="acts" style="margin-top:12px"><button class="btn g" type="submit">Change password</button></div></form>
     <div class="card"><h3>${ic('gear')} Connect the website</h3><p class="muted" style="font-size:13px;margin-top:0">In the website’s <code>src/data.js</code>, set the backend address and rebuild. Enquiries, bookings, partner profiles and coupons will then flow into this dashboard, and prices, departures and the announcement here will show on the site.</p>
@@ -1504,10 +1440,8 @@ const ctCols = t => {
     visa: [{ label: 'Group', html: r => `<span class="pill">${esc(enumLabel(t, 'group', r.group))}</span>` }, { label: 'Stay', html: r => esc(r.stay) || dash }],
     services: [{ label: 'Description', html: r => clip(r.description) }, { label: 'Included', cls: 'r', html: r => n((r.features || []).length) }],
     infoPages: [{ label: 'Sections', cls: 'r', html: r => n((r.sections || []).length) }],
-    faqs: [{ label: 'Group', html: r => `<span class="pill">${esc(enumLabel(t, 'group', r.group))}</span>` }, { label: 'Answer', html: r => clip(r.answer) }],
     reels: [{ label: 'Destination', html: r => nm('destinations', r.destinationId) }, { label: 'Package', html: r => nm('packages', r.packageId) }, { label: 'Tag', html: r => esc(r.tag) || dash }],
     holidays: [{ label: 'Date', html: r => n(fmtD(r.date)) }, { label: 'Note', html: r => clip(r.note) }],
-    samplePartners: [{ label: 'City', html: r => esc(r.city) || dash }, { label: 'Age', cls: 'r', html: r => n(r.age) }, { label: 'Style', html: r => clip(r.travelStyle) }],
   })[t.key] || [];
 };
 
@@ -1720,7 +1654,7 @@ async function ctSite() {
     ${fld('Brand name', 'brand', site.brand || '', 'text', 'maxlength="60" ' + dis)}${fld('Website domain', 'domain', site.domain || '', 'text', 'placeholder="www.trippartner.com" ' + dis)}
     ${fld('YouTube channel URL', 'youtube', site.youtube || '', 'text', 'placeholder="https://www.youtube.com/@…" ' + dis)}${fld('Instagram URL', 'instagram', site.instagram || '', 'text', 'placeholder="https://www.instagram.com/…" ' + dis)}
     ${fld('Travellers served (shown on the website)', 'travellers', site.travellers || 0, 'number', 'min="0" step="1" ' + dis)}
-    <div class="fld" style="align-content:end">${chk('Show sample travel partner profiles', 'demo', site.demo)}</div>
+    <div class="fld" style="align-content:end">${chk('Show sample content (reviews, accreditations) until real content is added', 'demo', site.demo)}</div>
     ${fld('Pickup points (one per line)', 'pickups', (site.pickups || []).join('\n'), 'textarea', 'rows="5" ' + dis)}
     ${fld('Homepage search suggestions (one per line)', 'searchHints', (cont.searchHints || []).join('\n'), 'textarea', 'rows="6" ' + dis)}
     ${jf('Press mentions', 'press', site.press || [], 'List of {"name", "logo", "url"} — e.g. [{"name": "The Hindu", "logo": "img/press-hindu.png", "url": "https://…"}]. Empty list = sample slots while sample profiles are on.')}

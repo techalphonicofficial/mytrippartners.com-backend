@@ -16,9 +16,9 @@ test('website data → DTOs → website data is lossless', () => {
   const d = fromSiteModel(X), s = settingsFromSiteModel(X);
   const coupons = Object.entries(X.CONFIG.coupons).map(([code, c]) => ({ code, ...c, active: true }));
   const M = toSiteModel(d, { site: s.site, content: s.content, departures: X.DEPARTURES.map(([pkg, date]) => ({ pkg, date, status: 'Open' })), coupons });
-  /* CONFIG keys added after the legacy site (booking settings, old partner menu switch) are not in the seed */
-  const { booking, oldPartnerMenu, ...cfg } = M.CONFIG;
-  assert.ok(booking && booking.advancePct > 0); assert.equal(oldPartnerMenu, false);
+  /* CONFIG keys added after the legacy site (booking settings) are not in the seed */
+  const { booking, ...cfg } = M.CONFIG;
+  assert.ok(booking && booking.advancePct > 0);
   for (const k of Object.keys(X)) assert.deepStrictEqual(JSON.parse(JSON.stringify(k === 'CONFIG' ? cfg : M[k])), X[k], k);
   /* every seeded departure is listed for booking, with the package price as the double-sharing price */
   assert.equal(M.DEPS.length, X.DEPARTURES.filter(([pkg]) => M.PKG.some(p => p.id === pkg)).length);

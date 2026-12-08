@@ -42,11 +42,6 @@ function publicRoutes() {
   r.post('/bookings', h(pub.createBooking));
   r.get('/booking/:ref', h(pub.bookingStatus));
   r.post('/bookings/:ref/proof', rateLimit(12, 10 * 60e3, 'proof:'), h(pub.submitProof));
-  r.post('/partners', h(pub.createPartner));
-  r.post('/partners/:id/docs', h(pub.uploadPartnerDocs));
-  r.get('/partners/:id/photo', h(pub.partnerPhoto));
-  r.post('/partner-requests', h(pub.createPartnerRequest));
-  r.post('/proposals', h(pub.createProposal));
   r.post('/coupon', h(pub.coupon));
   r.get('/catalog', h(pub.catalog));
   return r;
@@ -78,7 +73,6 @@ function apiRoutes() {
 
   /* files + payment proofs */
   r.get('/export/:col.csv', h(admin.exportCsv));
-  r.get('/partner-docs/:id/:file', h(admin.partnerDoc));
   r.get('/payment-proofs/:ref/:file', h(admin.paymentProof));
   r.post('/bookings/:ref/proofs/:pid/decision', h(admin.decideProof));
 
