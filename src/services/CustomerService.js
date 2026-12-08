@@ -121,6 +121,8 @@ const CustomerService = {
     const [l] = await pool.query(`SELECT id FROM leads WHERE ${where.join(' OR ')} ORDER BY created_at DESC LIMIT 50`, args);
     const bookings = (await Promise.all(b.map(r => repos.bookings.get(r.id)))).filter(Boolean)
       .map(x => ({ ...publicBooking(x), phone: x.phone, email: x.email, names: x.names, at: x.created }));
+    const TP = require('./TripPartnerService');
+    for (const x of bookings) x.partner = await TP.tripState(await repos.bookings.get(x.ref));
     const leads = (await Promise.all(l.map(r => repos.leads.get(r.id)))).filter(Boolean)
       .map(x => ({ id: x.id, subject: x.subject, status: x.status, month: x.month, pax: x.pax, at: x.created }));
     return { bookings, leads };

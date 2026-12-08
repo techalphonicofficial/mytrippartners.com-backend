@@ -5,6 +5,7 @@ const PartnerService = require('../services/PartnerService');
 const SeoService = require('../services/SeoService');
 const Activity = require('../services/ActivityService');
 const NotifyService = require('../services/NotifyService');
+const TP = require('../services/TripPartnerService');
 const { can } = require('../services/policy');
 const { forbidden, notFound } = require('../utils/errors');
 
@@ -44,6 +45,13 @@ module.exports = {
     await Activity.log(req.staff, 'retried notification', 'notifications', n.id, `${n.channel} · ${n.kind} · ${n.status}`);
     res.json(n);
   },
+  /* Trip Partner: pool, requests, matches, profiles (read: anyone with Travel Partner access; changes: admin / operations) */
+  async tpData(req, res) { if (!can(req.staff, 'partners', 'r')) throw forbidden(); res.json(await TP.adminData()); },
+  async tpDecide(req, res) { if (!can(req.staff, 'partners', 'w')) throw forbidden(); res.json(await TP.decideProfile(req.staff, req.params.id, req.body || {})); },
+  async tpRemove(req, res) { if (!can(req.staff, 'partners', 'w')) throw forbidden(); res.json(await TP.removeFromPool(req.staff, req.params.id, (req.body || {}).reason)); },
+  async tpChat(req, res) { if (!can(req.staff, 'partners', 'r')) throw forbidden(); res.json(await TP.adminChat(req.staff, req.params.id)); },
+  async tpIdDoc(req, res) { if (!['admin', 'ops'].includes(req.staff.role)) throw forbidden('Only admin or operations can view identity documents.'); privateFile(res, await TP.idDocument(req.staff, req.params.id)); },
+  async tpPhoto(req, res) { if (!can(req.staff, 'partners', 'r')) throw forbidden(); privateFile(res, await TP.staffPhoto(req.params.id)); },
   seoData: async (req, res) => res.json(await SeoService.data(req.staff)),
   seoPublish: async (req, res) => res.json(await SeoService.publish(req.staff)),
 };

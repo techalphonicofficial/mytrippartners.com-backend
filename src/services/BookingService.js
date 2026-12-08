@@ -51,7 +51,7 @@ const paidOf = b => (b.payments || []).reduce((a, p) => a + (+p.amount || 0), 0)
 /* what the customer may see about their booking */
 const publicBooking = b => ({
   ref: b.id, status: b.status, paid: paidOf(b), total: b.total, adv: b.adv, pkg: b.pkg, pkgTitle: b.pkgTitle, date: b.date, from: b.from, hotel: b.hotel,
-  dep: b.dep || '', sharing: b.sharing || '', holdUntil: b.holdUntil || null,
+  dep: b.dep || '', sharing: b.sharing || '', holdUntil: b.holdUntil || null, partnerWanted: !!b.partnerWanted,
   ad: b.ad, ch: b.ch, inf: b.inf, name: String(b.name || '').split(' ')[0], cancelled: !!b.cancelled,
   proofs: (b.proofs || []).map(p => ({ id: p.id, amount: p.amount, approved: p.approvedAmount, mode: p.mode, utr: mask(p.utr), paidAt: p.paidAt, at: p.at, status: p.status, reason: p.reason || '', receipt: p.receipt || '' })),
   payments: (b.payments || []).map(p => ({ amount: p.amount, mode: p.mode, at: p.at, ref: mask(p.ref), receipt: p.receipt || '' })),
@@ -99,11 +99,13 @@ const BookingService = {
         const { dep, pkg, state, settings } = await Departures.reserve(conn, depId, ad);
         if (dep.pkg !== S(b.pkg, 80)) throw badRequest('This departure belongs to another trip. Please reload the page.');
         if (!sharing || !state.prices[sharing]) throw badRequest('Please choose one of the room-sharing options offered for this departure.');
+        /* looking for a travel partner: one adult in double sharing, on a departure with Trip Partner on */
+        if (b.partnerWanted && (!state.partner || ad !== 1 || sharing !== 'double')) throw badRequest(state.partner ? 'Trip Partner is for one traveller in double sharing.' : 'Trip Partner is not offered on this departure.');
         const c = cp.ok && (!cp.maxDays || withinDays(dep.date, cp.maxDays)) ? cp : null;
         const q = quote({ pp: state.prices[sharing], ad, cpct: c ? c.pct : 0, settings });
         return repos.bookings.create({
           ...base, pkg: dep.pkg, pkgTitle: pkg.title, dep: dep.id, date: dep.date, hotel: '', sharing, ad, ch: 0, inf: 0,
-          coupon: c ? c.code : '', total: q.total, adv: q.adv, holdUntil: Date.now() + settings.holdMinutes * 60e3,
+          coupon: c ? c.code : '', total: q.total, adv: q.adv, holdUntil: Date.now() + settings.holdMinutes * 60e3, partnerWanted: !!b.partnerWanted,
         }, ref, conn);
       });
     } else {

@@ -157,7 +157,7 @@ const RecordService = {
     if (!d) throw notFound();
     /* the customer hears about a new stage or a cancellation */
     if (col === 'bookings' && before) {
-      if (d.cancelled && !before.cancelled) await Notify.send('booking_cancelled', d, { email: d.email, phone: d.phone });
+      if (d.cancelled && !before.cancelled) { await Notify.send('booking_cancelled', d, { email: d.email, phone: d.phone }); await require('./TripPartnerService').onBookingCancelled(d).catch(e => require('../utils/logger').warn('partner pool on cancel', { error: e.message })); }
       else if (!d.cancelled && +d.status !== +before.status) await Notify.send('booking_stage', d, { email: d.email, phone: d.phone });
     }
     await Activity.log(staff, 'updated', col, id, Object.keys(b).filter(k => k !== 'pass').join(', '));

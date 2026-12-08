@@ -1,6 +1,7 @@
 /* Website customer accounts (/api/public/auth/*, /api/public/me*): OTP login, session cookie, My Trips. */
 const config = require('../config');
 const CustomerService = require('../services/CustomerService');
+const TP = require('../services/TripPartnerService');
 
 /* HttpOnly session cookie for the whole site (Lax: survives arriving from a link in an email) */
 const cookie = (req, token, maxAge) => `${config.customer.cookie}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.round(maxAge)}${req.secure ? '; Secure' : ''}`;
@@ -27,4 +28,20 @@ module.exports = {
   },
   updateMe: async (req, res) => { noStore(res); res.json({ customer: await CustomerService.updateProfile(req.customer, req.body || {}) }); },
   trips: async (req, res) => { noStore(res); res.json(await CustomerService.trips(req.customer)); },
+
+  /* ---------- Trip Partner ---------- */
+  partner: async (req, res) => { noStore(res); res.json(await TP.overview(req.customer, req.params.ref)); },
+  partnerProfile: async (req, res) => { noStore(res); res.json({ profile: await TP.saveProfile(req.customer, req.body || {}) }); },
+  partnerJoin: async (req, res) => res.json(await TP.join(req.customer, req.params.ref)),
+  partnerLeave: async (req, res) => res.json(await TP.leave(req.customer, req.params.ref)),
+  partnerQuote: async (req, res) => { noStore(res); res.json(await TP.quote(req.customer, req.params.ref, req.params.pool)); },
+  partnerRequest: async (req, res) => res.json(await TP.sendRequest(req.customer, req.params.ref, req.body || {})),
+  partnerRespond: async (req, res) => res.json(await TP.respond(req.customer, req.params.id, req.body || {})),
+  partnerWithdraw: async (req, res) => res.json(await TP.withdraw(req.customer, req.params.id)),
+  partnerChat: async (req, res) => { noStore(res); res.json(await TP.chat(req.customer, req.params.id, req.query.after)); },
+  partnerSay: async (req, res) => res.json(await TP.sendChat(req.customer, req.params.id, (req.body || {}).msg)),
+  partnerShift: async (req, res) => res.json(await TP.shiftDate(req.customer, req.params.ref, req.body || {})),
+  partnerWatch: async (req, res) => res.json(await TP.watch(req.customer, (req.body || {}).dep, (req.body || {}).on !== false)),
+  async partnerPhoto(req, res) { const f = await TP.photoFile(req.customer, req.params.id); res.set('Cache-Control', 'private, max-age=600'); res.sendFile(f); },
+  partnerCounts: async (req, res) => { noStore(res); res.json(await TP.counts(req.query.pkg, req.customer)); },
 };

@@ -349,7 +349,7 @@ const NAV = [
   ['Main', [['overview', 'Overview', 'home', null], ['leads', 'Leads', 'lead', 'leads'], ['bookings', 'Bookings', 'bag', 'bookings'], ['proofs', 'Payment proofs', 'rupee', 'bookings'], ['departures', 'Departures', 'cal', 'departures'], ['customers', 'Customers', 'users', 'customers']]],
   ['Catalogue', [['packages', 'Packages & prices', 'box', 'packages'], ['coupons', 'Coupons', 'tag', 'coupons'], ['reviews', 'Reviews', 'star', 'reviews']]],
   ['Website', [['content', 'Website content', 'layout', 'content']]],
-  ['Community', [['partners', 'Travel Partner', 'users', 'partners']]],
+  ['Community', [['trip-partner', 'Trip Partner', 'users', 'partners'], ['partners', 'Travel Partner (old)', 'users', 'partners']]],
   ['Marketing', [['seo', 'SEO & pSEO', 'globe', 'seo_pages']]],
   ['Admin', [['staff', 'Staff & roles', 'shield', 'staff'], ['settings', 'Site settings', 'gear', 'settings'], ['notifications', 'Notifications', 'mail', 'notifications'], ['activity', 'Activity log', 'clock', 'activity']]],
 ];
@@ -994,6 +994,136 @@ PAGES.settings = async () => {
   const nf = $('#nf'); if (w) nf.onsubmit = async e => { e.preventDefault(); const x = formData(nf); if (x.notifyEmail && !/^\S+@\S+\.\S+$/.test(x.notifyEmail)) return toast('Staff alert email looks wrong', true); try { await api.update('settings', 'site', x); toast('Notification settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
   $('#pw').onsubmit = async e => { e.preventDefault(); const x = formData(e.target); try { await http('POST', 'auth/password', x); toast('Password changed'); e.target.reset(); } catch (err) { fail(err); } };
 };
+
+/* =====================================================================
+   Trip Partner (per departure): pool, requests, matches, profiles, log, settings
+   ===================================================================== */
+const TP = { d: null, tab: 'overview', dep: '', q: '' };
+const TP_PROF = { Approved: ['ok', 'check', 'Approved'], Pending: ['warn', 'clock', 'Awaiting approval'], Rejected: ['bad', 'x', 'Rejected'] };
+const TP_POOL = { Open: ['new', 'dot', 'Open for partner'], Matched: ['ok', 'check', 'Matched'], Left: ['', 'out', 'Left'], Removed: ['bad', 'x', 'Removed'] };
+const TP_REQ = { Pending: ['warn', 'clock', 'Pending'], Accepted: ['ok', 'check', 'Accepted'], Declined: ['bad', 'x', 'Declined'], Withdrawn: ['', 'out', 'Withdrawn'], Expired: ['', 'pause', 'Expired'] };
+const tpChip = (map, s) => { const [c, i, l] = map[s] || ['', 'dot', s]; return `<span class="st ${c}">${ic(i)}${esc(l)}</span>`; };
+const G = { female: 'F', male: 'M', other: 'O' };
+const tpPerson = (n, age, g) => `${esc(n || '—')}${age ? ` <small class="num" style="display:inline">${age}${G[g] || ''}</small>` : ''}`;
+const bkLink = ref => ref ? `<a href="#/bookings/${esc(ref)}" class="num">${esc(ref)}</a>` : '';
+PAGES['trip-partner'] = async id => {
+  if (MODE === 'demo') { $('#page').innerHTML = `<div class="card"><h3>${ic('users')} Trip Partner</h3><p class="muted">Trip Partner needs the backend. Not available in demo mode.</p></div>`; return; }
+  const [d] = await Promise.all([http('GET', 'trip-partner'), load('activity')]);
+  TP.d = d; if (id && ['overview', 'pool', 'requests', 'matches', 'profiles', 'log', 'settings'].includes(id)) TP.tab = id;
+  const w = can('partners', 'w');
+  const draw = () => {
+    const pend = d.profiles.filter(p => p.status === 'Pending').length;
+    const tabs = [['overview', 'Overview', d.departures.length], ['pool', 'Pool', d.pool.filter(p => p.status === 'Open').length], ['requests', 'Requests', d.requests.filter(r => r.status === 'Pending').length], ['matches', 'Matches', d.matches.length], ['profiles', 'Profiles' + (pend ? ' · to approve' : ''), pend || d.profiles.length], ['log', 'Log', ''], ['settings', 'Settings', '']];
+    const depSel = d.departures.length ? `<select id="tpdep" aria-label="Departure"><option value="">All departures</option>${opt(d.departures.map(x => [x.id, `${fmtD(x.date)} · ${x.pkgTitle}`]), TP.dep)}</select>` : '';
+    const byDep = r => !TP.dep || r.dep === TP.dep;
+    let body = '';
+    if (TP.tab === 'overview') body = `<p class="muted" style="font-size:13px">Departures with travellers in the partner pool. Only solo bookings (1 adult, double sharing) with the advance paid can join; travellers see only their own departure.</p>` + table({ id: 'tpov', rows: d.departures, open: r => r.id, empty: 'Nobody has opened for a partner yet. Turn Trip Partner on for a package (Packages & prices) or a departure.', cols: [
+      { k: 'date', label: 'Departure', sort: true, html: r => `<b class="num">${fmtD(r.date)}${r.end ? ' – ' + fmtD(r.end) : ''}</b><small>${esc(r.pkgTitle)}</small>` },
+      { k: 'open', label: 'Open', cls: 'r', sort: true, html: r => `<span class="num">${r.open}</span>` },
+      { k: 'matched', label: 'Matched', cls: 'r', sort: true, html: r => `<span class="num">${r.matched}</span><small>${r.matched / 2 | 0} pair${(r.matched / 2 | 0) === 1 ? '' : 's'}</small>` },
+      { k: 'pend', label: 'Pending requests', cls: 'r', sort: r => d.requests.filter(q => q.dep === r.id && q.status === 'Pending').length, html: r => `<span class="num">${d.requests.filter(q => q.dep === r.id && q.status === 'Pending').length}</span>` },
+      { k: 'total', label: 'Joined (all time)', cls: 'r', sort: true, html: r => `<span class="num">${r.total}</span>` }] });
+    if (TP.tab === 'pool') { const s = TP.q.toLowerCase(), rows = d.pool.filter(byDep).filter(p => !s || [p.firstName, p.fullName, p.customerName, p.booking, p.phone, p.email].some(x => String(x || '').toLowerCase().includes(s)));
+      body = table({ id: 'tppool', rows, open: r => r.id, empty: 'No one in the pool.', cols: [
+        { k: 'firstName', label: 'Traveller', sort: true, html: r => `<b>${tpPerson(r.firstName || r.customerName, r.age, r.gender)}</b><small>${esc(r.fullName || r.customerName || '')} · ${esc(r.phone || r.email || '')}</small>` },
+        { k: 'date', label: 'Departure', sort: true, html: r => `<span class="num">${fmtD(r.date)}</span><small>${esc(r.pkgTitle || '')}</small>` },
+        { k: 'booking', label: 'Booking', html: r => bkLink(r.booking) + (r.cancelled ? '<small>cancelled</small>' : '') },
+        { k: 'profileStatus', label: 'Profile', sort: true, html: r => r.profileStatus ? tpChip(TP_PROF, r.profileStatus) : '<span class="muted">No profile</span>' },
+        { k: 'status', label: 'Pool', sort: true, html: r => tpChip(TP_POOL, r.status) + (r.note ? `<small>${esc(r.note)}</small>` : '') },
+        { k: 'created', label: 'Joined', sort: true, html: r => `<span title="${esc(fmtDT(r.created))}">${ago(r.created)}</span>` }] }); }
+    if (TP.tab === 'requests') body = table({ id: 'tpreq', rows: d.requests.filter(byDep), pageSize: 40, empty: 'No partner requests yet.', cols: [
+      { k: 'created', label: 'Sent', sort: true, html: r => `<span class="num" title="${esc(r.created)}">${fmtDT(r.created)}</span>` },
+      { k: 'fromName', label: 'From', sort: true, html: r => `<b>${esc(r.fromName || '—')}</b><small>${bkLink(r.fromBooking)}</small>` },
+      { k: 'toName', label: 'To', sort: true, html: r => `<b>${esc(r.toName || '—')}</b><small>${bkLink(r.toBooking)}</small>` },
+      { k: 'payMode', label: 'Balance', html: r => r.payMode === 'both' ? '<span class="pill">Sender pays both</span>' : '<span class="muted">Each pays own</span>' },
+      { k: 'status', label: 'Status', sort: true, html: r => tpChip(TP_REQ, r.status) + (r.reason ? `<small>${esc(r.reason)}</small>` : '') + (r.decidedAt ? `<small>${fmtDT(r.decidedAt)}</small>` : '') }] });
+    if (TP.tab === 'matches') body = table({ id: 'tpm', rows: d.matches.filter(byDep), open: r => r.id, empty: 'No matches yet.', cols: [
+      { k: 'created', label: 'Matched', sort: true, html: r => `<span class="num">${fmtDT(r.created)}</span>` },
+      { k: 'aName', label: 'Pair', html: r => `<b>${esc(r.aName || '—')} + ${esc(r.bName || '—')}</b><small>${bkLink(r.aBooking)} · ${bkLink(r.bBooking)}</small>` },
+      { k: 'date', label: 'Departure', sort: true, html: r => `<span class="num">${fmtD(r.date)}</span><small>${esc(r.pkgTitle || '')}</small>` },
+      { k: 'payMode', label: 'Balance', html: r => r.payer ? `<span class="pill">${esc(r.payerName)} pays both</span>` : '<span class="muted">Each pays own</span>' },
+      { k: 'messages', label: 'Chat', cls: 'r', sort: true, html: r => `<span class="num">${r.messages}</span>` }] });
+    if (TP.tab === 'profiles') { const order = { Pending: 0, Rejected: 1, Approved: 2 }; const rows = d.profiles.slice().sort((a, b) => (order[a.status] - order[b.status]) || String(b.updated).localeCompare(String(a.updated)));
+      body = `<p class="muted" style="font-size:13px">Profile check: ${d.settings.profileApproval === 'admin' ? '<b>admin approval required</b> — new and changed profiles wait here' : '<b>direct</b> — profiles show at once (change in Settings)'}.</p>` + table({ id: 'tpprof', rows, open: r => r.id, empty: 'No partner profiles yet.', cols: [
+        { k: 'firstName', label: 'Traveller', sort: true, html: r => `<b>${tpPerson(r.firstName, r.age, r.gender)}</b><small>${esc(r.fullName || r.customerName || '')} · ${esc(r.phone || r.email || '')}</small>` },
+        { k: 'city', label: 'City', sort: true, html: r => esc(r.city) },
+        { k: 'pref', label: 'Looking for', html: r => `${esc(r.prefGender === 'any' ? 'Anyone' : r.prefGender)}, ${r.prefAgeMin}–${r.prefAgeMax}` },
+        { k: 'id', label: 'ID', html: r => r.hasId ? `<span class="pill">${esc(String(r.idType).toUpperCase())} ••${esc(r.idLast4 || '')}</span>` : '<span class="muted">—</span>' },
+        { k: 'status', label: 'Status', sort: r => order[r.status], html: r => tpChip(TP_PROF, r.status) + (r.rejectReason ? `<small>${esc(r.rejectReason)}</small>` : '') },
+        { k: 'updated', label: 'Updated', sort: true, html: r => `<span title="${esc(fmtDT(r.updated))}">${ago(r.updated)}</span>` }] }); }
+    if (TP.tab === 'log') { const rows = DATA.activity.filter(a => a.col === 'trip_partner');
+      body = `<p class="muted" style="font-size:13px">Every Trip Partner action by travellers, staff and the system (latest ${rows.length}).</p>` + table({ id: 'tplog', rows, pageSize: 40, empty: 'No Trip Partner activity yet.', cols: [
+        { k: 'created', label: 'When', sort: true, html: r => `<span class="num" title="${esc(r.created)}">${fmtDT(r.created)}</span>` },
+        { k: 'by', label: 'Who', sort: true, html: r => `<b>${esc(r.by)}</b><small style="text-transform:capitalize">${esc(r.role)}</small>` },
+        { k: 'action', label: 'Action', sort: true, html: r => esc(r.action) },
+        { k: 'ref', label: 'Details', html: r => `<span class="num">${esc(r.ref || '')}</span><small>${esc(r.note || '')}</small>` }] }); }
+    if (TP.tab === 'settings') { const s = d.settings, dis = ME.role === 'admin' ? '' : 'disabled';
+      body = `<div class="g2"><form class="card" id="tpset"><h3>${ic('gear')} Trip Partner rules</h3><div class="fg">
+        ${sel('Partner profiles', 'partnerApproval', [['direct', 'Direct — show at once'], ['admin', 'Admin approval required']], s.profileApproval, dis)}
+        ${fld('Max pending requests per traveller (blank = no limit)', 'partnerMaxPending', s.maxPending || '', 'number', 'min="1" max="50" ' + dis)}
+        ${fld('Requests close (days before departure)', 'partnerCutoffDays', s.requestCutoffDays, 'number', 'min="0" max="60" ' + dis)}</div>
+        <div style="display:grid;gap:8px;margin-top:12px">${chk('Show open-for-partner counts before booking (real numbers only; gender split from 3 travellers)', 'partnerTeaser', s.teaser)}${chk('Date shift: travellers still without a partner may move to another date of the same trip (before its cut-off, paying any price difference)', 'partnerDateShift', s.dateShift)}</div>
+        ${ME.role === 'admin' ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : '<p class="muted">Only an admin can change these.</p>'}</form>
+       <form class="card" id="tpmsg"><h3>${ic('mail')} Predefined chat messages</h3><p class="muted" style="font-size:12.5px;margin-top:0">Matched travellers can only send these. Keep them free of contact details. Order = order shown.</p>
+        <div id="tpml" style="display:grid;gap:6px">${s.messages.map((m, i) => `<div style="display:flex;gap:6px;align-items:center" data-mid="${esc(m.id)}"><input value="${esc(m.text)}" maxlength="200" style="flex:1" aria-label="Message ${i + 1}" ${dis}><button type="button" class="icon-btn" data-mv="-1" title="Move up" ${dis}>${ic('up')}</button><button type="button" class="icon-btn" data-mv="1" title="Move down" ${dis}>${ic('down')}</button><button type="button" class="icon-btn" data-rm title="Remove" ${dis}>${ic('x')}</button></div>`).join('')}</div>
+        ${ME.role === 'admin' ? `<div class="acts" style="margin-top:10px"><button type="button" class="btn g" id="tpmadd">${ic('plus')} Add message</button><button class="btn" type="submit">Save messages</button></div>` : ''}</form></div>`; }
+    $('#page').innerHTML = `<div class="toolbar"><div class="tabs" role="group" aria-label="Trip Partner">${tabs.map(([k, l, n]) => `<button aria-pressed="${TP.tab === k}" data-tptab="${k}">${l}${n !== '' ? `<small class="num">${n}</small>` : ''}</button>`).join('')}</div>${['pool', 'requests', 'matches'].includes(TP.tab) ? depSel : ''}${TP.tab === 'pool' ? `<input type="search" id="tpq" placeholder="Search name, phone, booking" value="${esc(TP.q)}" aria-label="Search pool">` : ''}</div><div style="margin-top:14px">${body}</div>`;
+    const pg = $('#page');
+    $$('[data-tptab]', pg).forEach(b => b.onclick = () => { TP.tab = b.dataset.tptab; setHash('#/trip-partner/' + TP.tab); draw(); });
+    const ds = $('#tpdep'); if (ds) ds.onchange = e => { TP.dep = e.target.value; draw(); };
+    const q = $('#tpq'); if (q) q.oninput = e => { TP.q = e.target.value; clearTimeout(draw.t); draw.t = setTimeout(() => { draw(); const x = $('#tpq'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 250); };
+    bindTable(pg, 'tpov', draw, did => { TP.dep = did; TP.tab = 'pool'; draw(); });
+    bindTable(pg, 'tppool', draw, pid => tpPoolDrawer(pid, w, reload));
+    bindTable(pg, 'tpreq', draw, () => {});
+    bindTable(pg, 'tpm', draw, mid => tpMatchDrawer(mid));
+    bindTable(pg, 'tpprof', draw, pid => tpProfileDrawer(pid, w, reload));
+    bindTable(pg, 'tplog', draw, () => {});
+    const sf = $('#tpset'); if (sf && ME.role === 'admin') sf.onsubmit = async e => { e.preventDefault(); const x = formData(sf); if (x.partnerMaxPending !== '' && !(x.partnerMaxPending >= 1)) return toast('Max pending requests: 1 or more, or blank for no limit', true); try { await api.update('settings', 'site', x); toast('Trip Partner settings saved'); reload(); } catch (err) { fail(err); } };
+    const mf = $('#tpmsg'); if (mf && ME.role === 'admin') {
+      const list = $('#tpml', mf);
+      list.onclick = e => { const b = e.target.closest('button'); if (!b) return; const row = b.closest('[data-mid]');
+        if (b.hasAttribute('data-rm')) row.remove();
+        else if (b.dataset.mv === '-1' && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+        else if (b.dataset.mv === '1' && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row); };
+      $('#tpmadd').onclick = () => { const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;align-items:center'; row.dataset.mid = 'c' + Date.now().toString(36); row.innerHTML = `<input maxlength="200" style="flex:1" placeholder="New message"><button type="button" class="icon-btn" data-mv="-1" title="Move up">${ic('up')}</button><button type="button" class="icon-btn" data-mv="1" title="Move down">${ic('down')}</button><button type="button" class="icon-btn" data-rm title="Remove">${ic('x')}</button>`; list.appendChild(row); $('input', row).focus(); };
+      mf.onsubmit = async e => { e.preventDefault();
+        const msgs = $$('[data-mid]', list).map(r => ({ id: r.dataset.mid, text: $('input', r).value.trim() })).filter(m => m.text);
+        if (msgs.length < 3) return toast('Keep at least 3 messages', true);
+        if (msgs.some(m => /\d[\d\s-]{7,}\d|@|https?:|www\./i.test(m.text))) return toast('Messages must not contain phone numbers, emails or links', true);
+        try { await api.update('settings', 'site', { partnerMessages: msgs }); toast('Chat messages saved'); reload(); } catch (err) { fail(err); } };
+    }
+  };
+  const reload = async () => { const nd = await http('GET', 'trip-partner'); Object.assign(d, nd); await load('activity'); draw(); };
+  draw();
+};
+function tpPoolDrawer(id, w, reload) {
+  const p = TP.d.pool.find(x => x.id === id); if (!p) return;
+  const reqs = TP.d.requests.filter(r => r.fromBooking === p.booking || r.toBooking === p.booking);
+  openDrawer(`${p.firstName || p.customerName || 'Traveller'} — partner pool`, `${dl([['Pool', tpChip(TP_POOL, p.status)], ['Profile', p.profileStatus ? tpChip(TP_PROF, p.profileStatus) : 'No profile yet'], ['Traveller', `${esc(p.fullName || p.customerName || '')} · ${esc(p.phone || p.email || '')}`], ['Booking', bkLink(p.booking)], ['Departure', `${fmtD(p.date)} · ${esc(p.pkgTitle || '')}`], ['Joined', fmtDT(p.created)], ['Note', esc(p.note || '')]])}
+    <h4 style="margin:16px 0 8px">Requests (${reqs.length})</h4>${reqs.length ? `<ul class="tl">${reqs.map(r => `<li><b>${esc(r.fromName)} → ${esc(r.toName)}</b> ${tpChip(TP_REQ, r.status)}<small>${fmtDT(r.created)}${r.payMode === 'both' ? ' · sender pays both' : ''}${r.reason ? ' · ' + esc(r.reason) : ''}</small></li>`).join('')}</ul>` : '<p class="muted">None.</p>'}
+    ${w && p.status === 'Open' ? `<div class="acts" style="margin-top:14px"><button class="btn g" id="tprm">Remove from pool</button></div><p class="muted" style="font-size:12.5px">Their pending requests expire and both sides are told. A matched pair cannot be split — a match is final.</p>` : ''}`, root => {
+    const b = $('#tprm', root); if (b) b.onclick = async () => { const reason = prompt('Reason (kept in the log):', ''); if (reason === null) return; try { await http('POST', `trip-partner/pool/${encodeURIComponent(id)}/remove`, { reason }); toast('Removed from the pool'); closeDrawer(); reload(); } catch (e) { fail(e); } };
+  });
+}
+async function tpMatchDrawer(id) {
+  const m = TP.d.matches.find(x => x.id === id); if (!m) return;
+  let chat = []; try { chat = await http('GET', `trip-partner/matches/${encodeURIComponent(id)}/chat`); } catch (e) { /* shown empty */ }
+  openDrawer(`${m.aName} + ${m.bName}`, `${dl([['Departure', `${fmtD(m.date)} · ${esc(m.pkgTitle || '')}`], ['Bookings', `${bkLink(m.aBooking)} · ${bkLink(m.bBooking)}`], ['Matched', fmtDT(m.created)], ['Balance', m.payer ? `${esc(m.payerName)} offered to pay both balances` : 'Each pays their own']])}
+    <h4 style="margin:16px 0 8px">Chat (${chat.length})</h4>${chat.length ? `<ul class="tl">${chat.map(c => `<li><b>${esc(c.name || '')}</b> ${esc(c.text)}<small>${fmtDT(c.at)}</small></li>`).join('')}</ul>` : '<p class="muted">No messages yet.</p>'}
+    <p class="muted" style="font-size:12.5px">Travellers can only pick from the predefined messages (Settings tab). Contact details are never shared.</p>`);
+}
+function tpProfileDrawer(id, w, reload) {
+  const p = TP.d.profiles.find(x => x.id === id); if (!p) return;
+  const staffDoc = ['admin', 'ops'].includes(ME.role);
+  const L = { veg: 'Vegetarian', nonveg: 'Non-veg', vegan: 'Vegan', jain: 'Jain', any: 'Anything', no: 'No', sometimes: 'Sometimes', yes: 'Yes' };
+  openDrawer(`${p.firstName} — partner profile`, `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${p.photo ? `<img src="${API_BASE}trip-partner/profiles/${encodeURIComponent(p.id)}/photo" alt="" style="width:76px;height:76px;border-radius:50%;object-fit:cover">` : ''}<div><b style="font-size:17px">${tpPerson(p.firstName, p.age, p.gender)}</b><div class="muted">${esc(p.city)}</div>${tpChip(TP_PROF, p.status)}</div></div>
+    ${dl([['Bio', esc(p.bio || '—')], ['Languages', esc((p.languages || []).join(', '))], ['Food · smoking · drinking', `${esc(L[p.food] || p.food || '—')} · ${esc(L[p.smoking] || '—')} · ${esc(L[p.drinking] || '—')}`], ['Travel style', esc((p.styles || []).join(', '))], ['Looking for', `${esc(p.prefGender === 'any' ? 'Anyone' : p.prefGender)}, age ${p.prefAgeMin}–${p.prefAgeMax}`]])}
+    <h4 style="margin:16px 0 8px">Staff only</h4>${dl([['Full name', esc(p.fullName || p.customerName || '')], ['Login', esc(p.phone || p.email || '')], ['ID', p.hasId ? `${esc(String(p.idType).toUpperCase())} ending ${esc(p.idLast4 || '—')} ${staffDoc ? `· <a href="${API_BASE}trip-partner/profiles/${encodeURIComponent(p.id)}/id-doc" target="_blank" rel="noopener">View ID (logged)</a>` : ''}` : '—'], ['Emergency contact', `${esc(p.emergencyName || '')} · <span class="num">${esc(p.emergencyPhone || '')}</span>`], ['Consent', p.consentAt ? fmtDT(p.consentAt) : '—'], ['Reason', esc(p.rejectReason || '')]])}
+    ${w ? `<div class="acts" style="margin-top:14px">${p.status !== 'Approved' ? '<button class="btn" id="tpok">Approve</button>' : ''}${p.status !== 'Rejected' ? '<button class="btn g" id="tpno">Reject…</button>' : ''}</div>` : ''}`, root => {
+    const ok = $('#tpok', root); if (ok) ok.onclick = async () => { try { await http('POST', `trip-partner/profiles/${encodeURIComponent(id)}/decision`, { action: 'approve' }); toast('Profile approved'); closeDrawer(); reload(); } catch (e) { fail(e); } };
+    const no = $('#tpno', root); if (no) no.onclick = async () => { const reason = prompt('What should the traveller change? (they will see this)', 'Please upload a clear photo of yourself.'); if (!reason) return; try { await http('POST', `trip-partner/profiles/${encodeURIComponent(id)}/decision`, { action: 'reject', reason }); toast('Profile rejected — traveller told'); closeDrawer(); reload(); } catch (e) { fail(e); } };
+  });
+}
 
 /* =====================================================================
    Customers (website accounts, OTP login)

@@ -22,6 +22,21 @@ function publicRoutes() {
   r.post('/auth/logout', withCustomer, h(customer.logout));
   r.post('/me', rateLimit(20, 60e3, 'mep:'), withCustomer, h(customer.updateMe));
   r.get('/me/trips', rateLimit(60, 60e3, 'trips:'), withCustomer, h(customer.trips));
+  /* Trip Partner (customer) */
+  r.get('/partner-counts', rateLimit(120, 60e3, 'pcount:'), withCustomer, h(customer.partnerCounts));
+  r.get('/me/partner/photo/:id', rateLimit(300, 60e3, 'pphoto:'), withCustomer, h(customer.partnerPhoto));
+  r.get('/me/partner/chat/:id', rateLimit(120, 60e3, 'pchat:'), withCustomer, h(customer.partnerChat));
+  r.post('/me/partner/chat/:id', rateLimit(30, 60e3, 'psay:'), withCustomer, h(customer.partnerSay));
+  r.post('/me/partner/profile', rateLimit(20, 10 * 60e3, 'pprof:'), withCustomer, h(customer.partnerProfile));
+  r.post('/me/partner/watch', rateLimit(30, 60e3, 'pwatch:'), withCustomer, h(customer.partnerWatch));
+  r.post('/me/partner/requests/:id/respond', rateLimit(30, 60e3, 'presp:'), withCustomer, h(customer.partnerRespond));
+  r.post('/me/partner/requests/:id/withdraw', rateLimit(30, 60e3, 'pwd:'), withCustomer, h(customer.partnerWithdraw));
+  r.get('/me/partner/:ref', rateLimit(120, 60e3, 'pov:'), withCustomer, h(customer.partner));
+  r.get('/me/partner/:ref/quote/:pool', rateLimit(60, 60e3, 'pq:'), withCustomer, h(customer.partnerQuote));
+  r.post('/me/partner/:ref/join', rateLimit(20, 60e3, 'pjoin:'), withCustomer, h(customer.partnerJoin));
+  r.post('/me/partner/:ref/leave', rateLimit(20, 60e3, 'pleave:'), withCustomer, h(customer.partnerLeave));
+  r.post('/me/partner/:ref/request', rateLimit(30, 60e3, 'preq:'), withCustomer, h(customer.partnerRequest));
+  r.post('/me/partner/:ref/shift', rateLimit(10, 60e3, 'pshift:'), withCustomer, h(customer.partnerShift));
   r.use(rateLimit(30, 60e3));
   r.post('/leads', h(pub.createLead));
   r.post('/bookings', h(pub.createBooking));
@@ -66,6 +81,14 @@ function apiRoutes() {
   r.get('/partner-docs/:id/:file', h(admin.partnerDoc));
   r.get('/payment-proofs/:ref/:file', h(admin.paymentProof));
   r.post('/bookings/:ref/proofs/:pid/decision', h(admin.decideProof));
+
+  /* Trip Partner (dashboard) */
+  r.get('/trip-partner', h(admin.tpData));
+  r.post('/trip-partner/profiles/:id/decision', h(admin.tpDecide));
+  r.get('/trip-partner/profiles/:id/id-doc', h(admin.tpIdDoc));
+  r.get('/trip-partner/profiles/:id/photo', h(admin.tpPhoto));
+  r.post('/trip-partner/pool/:id/remove', h(admin.tpRemove));
+  r.get('/trip-partner/matches/:id/chat', h(admin.tpChat));
 
   /* notifications outbox */
   r.get('/notify/status', h(admin.notifyStatus));

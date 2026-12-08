@@ -33,7 +33,9 @@ const COLLECTIONS = {
       F('holdUntil', 'hold_until', 'num', { opt: true }),
       F('ad', 'adults', 'int', { def: 1 }), F('ch', 'children', 'int'), F('inf', 'infants', 'int'), F('name', 'name'), F('phone', 'phone'), F('email', 'email'),
       F('names', 'traveller_names'), F('notes', 'customer_note'), F('pay', 'pay_option'), F('coupon', 'coupon'), F('total', 'total', 'int'), F('adv', 'advance', 'int'),
-      F('status', 'stage', 'int', { def: 1 }), F('cancelled', 'cancelled', 'bool'), F('source', 'source', 'str', { opt: true }), F('quoteConfirmed', 'quote_confirmed', 'bool', { opt: true })],
+      F('status', 'stage', 'int', { def: 1 }), F('cancelled', 'cancelled', 'bool'), F('source', 'source', 'str', { opt: true }), F('quoteConfirmed', 'quote_confirmed', 'bool', { opt: true }),
+      /* booked "looking for a travel partner" (solo, double sharing): joins the departure's partner pool once the advance is paid */
+      F('partnerWanted', 'partner_wanted', 'bool')],
     derived: { phone_digits: d => digits(d.phone) },
     children: {
       addons: { table: 'booking_addons', fk: 'booking_id', scalar: F('addon', 'addon') },
@@ -94,6 +96,29 @@ const COLLECTIONS = {
   },
   settings: {
     table: 'settings', document: true, /* key/value configuration: whole record kept in `data` */
+  },
+  /* ---------- Trip Partner (per departure; TripPartnerService) ---------- */
+  partner_profiles: {
+    table: 'partner_profiles',
+    fields: [F('customer', 'customer_id'), F('firstName', 'first_name'), F('fullName', 'full_name'), F('age', 'age', 'int', { def: 18 }), F('gender', 'gender'), F('city', 'city'), F('bio', 'bio'),
+      F('languages', 'languages', 'json', { def: [] }), F('food', 'food'), F('smoking', 'smoking'), F('drinking', 'drinking'), F('styles', 'styles', 'json', { def: [] }),
+      F('prefGender', 'pref_gender', 'str', { def: 'any' }), F('prefAgeMin', 'pref_age_min', 'int', { def: 18 }), F('prefAgeMax', 'pref_age_max', 'int', { def: 99 }),
+      F('photo', 'photo'), F('idType', 'id_type'), F('idLast4', 'id_last4'), F('idFile', 'id_file'), F('emergencyName', 'emergency_name'), F('emergencyPhone', 'emergency_phone'),
+      F('status', 'status', 'str', { def: 'Pending' }), F('rejectReason', 'reject_reason'), F('consentAt', 'consent_at')],
+  },
+  partner_pool: {
+    table: 'partner_pool',
+    fields: [F('booking', 'booking_id'), F('dep', 'departure_id'), F('customer', 'customer_id'), F('status', 'status', 'str', { def: 'Open' }), F('note', 'note')],
+  },
+  tp_requests: {
+    table: 'trip_partner_requests',
+    fields: [F('dep', 'departure_id'), F('fromPool', 'from_pool'), F('toPool', 'to_pool'), F('fromCustomer', 'from_customer'), F('toCustomer', 'to_customer'),
+      F('payMode', 'pay_mode', 'str', { def: 'each' }), F('status', 'status', 'str', { def: 'Pending' }), F('reason', 'reason'), F('decidedAt', 'decided_at', 'str', { opt: true })],
+  },
+  tp_matches: {
+    table: 'trip_partner_matches',
+    fields: [F('dep', 'departure_id'), F('poolA', 'pool_a'), F('poolB', 'pool_b'), F('customerA', 'customer_a'), F('customerB', 'customer_b'), F('request', 'request_id'),
+      F('payMode', 'pay_mode', 'str', { def: 'each' }), F('payer', 'payer')],
   },
   /* website customers (OTP login): the verified mobile number or email is the identity */
   customers: {
