@@ -46,6 +46,7 @@ const TYPES = {
       f('title', 'title', 'string', { required: true, max: 160 }), f('nights', 'nights', 'int', { min: 0, max: 60 }),
       f('price', 'price', 'int', { label: 'Price per person (₹)' }), f('image', 'image', 'image'),
       f('route', 'route', 'string', { max: 200 }), f('tag', 'tag', 'string', { max: 80, nullable: true }),
+      f('partnerAllowed', 'partner_allowed', 'bool', { label: 'Trip Partner allowed (default for this package’s departures)' }),
     ],
     lists: [
       { name: 'themes', label: 'Themes', table: 'package_themes', fk: 'package_id', scalar: f('themeId', 'theme_id', 'ref', { ref: 'themes' }) },
@@ -62,13 +63,14 @@ const TYPES = {
         f('highlight', 'highlight', 'string', { max: 300 }), f('earlyBirdPct', 'early_bird_pct', 'int', { min: 0, max: 90, label: 'Early-bird %' }), f('seats', 'seats', 'int')] },
     ],
     fromSite: o => ({
-      id: o.id, destinationId: o.dest, title: o.title, nights: o.n, price: o.price, image: o.img, route: o.route, tag: nn(o.tag), themes: o.themes || [],
+      id: o.id, destinationId: o.dest, title: o.title, nights: o.n, price: o.price, image: o.img, route: o.route, tag: nn(o.tag), partnerAllowed: !!o.pa, themes: o.themes || [],
       days: (o.plan || []).map(s => { const i = s.indexOf('|'); return { title: s.slice(0, i), details: s.slice(i + 1) }; }),
       weekend: o.wk ? { distanceKm: o.wk.km, driveHours: o.wk.hrs, transport: o.wk.mode, leaveAt: o.wk.leave, backAt: o.wk.back, vibe: o.wk.vibe } : null,
       festive: o.fx ? { occasion: o.fx.occ, departureDate: o.fx.dep, returnDate: o.fx.ret, highlight: o.fx.hi, earlyBirdPct: o.fx.eb, seats: o.fx.seats } : null,
     }),
     toSite: d => ({
       id: d.id, dest: d.destinationId, title: d.title, n: d.nights, price: d.price, img: d.image, themes: d.themes, route: d.route, ...opt('tag', d.tag),
+      ...(d.partnerAllowed ? { pa: 1 } : {}),
       plan: d.days.map(x => `${x.title}|${x.details}`),
       ...(d.weekend ? { wk: { km: d.weekend.distanceKm, hrs: d.weekend.driveHours, mode: d.weekend.transport, leave: d.weekend.leaveAt, back: d.weekend.backAt, vibe: d.weekend.vibe } } : {}),
       ...(d.festive ? { fx: { occ: d.festive.occasion, dep: d.festive.departureDate, ret: d.festive.returnDate, hi: d.festive.highlight, eb: d.festive.earlyBirdPct, seats: d.festive.seats } } : {}),

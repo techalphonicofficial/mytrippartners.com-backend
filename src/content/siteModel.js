@@ -5,11 +5,13 @@
    delivered in GET /api/public/site (SiteDataService).
    ===================================================================== */
 const { TYPES } = require('./types');
+const { bookingSettings, publicState } = require('./departureRules');
 
 /* CONFIG keys that live in the `site` settings record (everything except derived keys) */
 const CONFIG_DEFAULTS = {
   brand: 'TripPartner', domain: 'www.trippartner.com', phone: '', whatsapp: '', email: '', support: '', address: '', hours: '',
   pickups: [], demo: true, youtube: '', instagram: '', press: [], accreditations: [], awards: [], travellers: 0, pay: {},
+  oldPartnerMenu: false, /* show the original "Travel Partner" menu in the header (hidden since "Partner Trips") */
 };
 const CONTACT_KEYS = ['phone', 'whatsapp', 'email', 'support', 'address', 'hours'];
 
@@ -52,7 +54,15 @@ function toSiteModel(c, { site = {}, content = {}, departures = [], coupons = []
     api: '/api/public', pickups: cfg.pickups, demo: cfg.demo, ...(cfg.announcement ? { announcement: cfg.announcement } : {}),
     coupons: Object.fromEntries(coupons.filter(k => k.active).map(k => [k.code, { pct: k.pct, maxDays: k.maxDays, desc: k.desc }])),
     youtube: cfg.youtube, instagram: cfg.instagram, press: cfg.press, accreditations: cfg.accreditations, awards: cfg.awards, travellers: cfg.travellers, pay: cfg.pay,
+    booking: bookingSettings(site), oldPartnerMenu: !!cfg.oldPartnerMenu,
   };
+  /* bookable departures (dates, prices, Trip Partner). Seats left change with every booking, so the website reads
+     them live from GET /api/public/departures; here the status only reflects Open / Closed / past the cut-off. */
+  const P = new Map(PKG.map(p => [p.id, p])), bs = CONFIG.booking;
+  const DEPS = departures.filter(d => d.status !== 'Cancelled' && d.pkg && d.date && P.has(d.pkg)).map(d => {
+    const x = publicState(d, { pkg: P.get(d.pkg), taken: 0, settings: bs });
+    return { id: x.id, pkg: x.pkg, date: x.date, end: x.end, cutoff: x.cutoff, prices: x.prices, partner: x.partner, open: x.bookable };
+  });
   return {
     CONFIG,
     DEST: c.destinations.map(T.destinations.toSite),
@@ -66,6 +76,7 @@ function toSiteModel(c, { site = {}, content = {}, departures = [], coupons = []
     SVC_DETAIL: Object.fromEntries(c.services.map(s => [s.id, s.features])),
     STATIC: Object.fromEntries(c.infoPages.map(p => [p.id, T.infoPages.toSite(p)])),
     DEPARTURES: departures.filter(d => d.status !== 'Cancelled' && d.pkg && d.date).map(d => [d.pkg, d.date]),
+    DEPS,
     GUIDES: c.guides.map(T.guides.toSite),
     STATES: c.states.map(T.states.toSite),
     PLACES: c.places.map(T.places.toSite),
@@ -80,6 +91,6 @@ function toSiteModel(c, { site = {}, content = {}, departures = [], coupons = []
   };
 }
 
-const SITE_GLOBALS = ['CONFIG', 'DEST', 'THEMES', 'PKG', 'WEEKEND', 'FESTIVE', 'VISA', 'VISA_X', 'SERVICES', 'SVC_DETAIL', 'STATIC', 'DEPARTURES', 'GUIDES', 'STATES', 'PLACES', 'CATS', 'BUDDIES', 'PFAQ', 'PFAQ2', 'REELS', 'SHOWREEL', 'LONG_WEEKENDS', 'HS_HINTS'];
+const SITE_GLOBALS = ['CONFIG', 'DEST', 'THEMES', 'PKG', 'WEEKEND', 'FESTIVE', 'VISA', 'VISA_X', 'SERVICES', 'SVC_DETAIL', 'STATIC', 'DEPARTURES', 'DEPS', 'GUIDES', 'STATES', 'PLACES', 'CATS', 'BUDDIES', 'PFAQ', 'PFAQ2', 'REELS', 'SHOWREEL', 'LONG_WEEKENDS', 'HS_HINTS'];
 
 module.exports = { fromSiteModel, settingsFromSiteModel, toSiteModel, SITE_GLOBALS, CONTACT_KEYS, CONFIG_DEFAULTS };

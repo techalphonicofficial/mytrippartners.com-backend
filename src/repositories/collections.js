@@ -28,7 +28,9 @@ const COLLECTIONS = {
   },
   bookings: {
     table: 'bookings',
-    fields: [F('pkg', 'package_id'), F('pkgTitle', 'package_title'), F('date', 'departure_date', 'date'), F('from', 'from_city'), F('hotel', 'hotel'),
+    fields: [F('pkg', 'package_id'), F('pkgTitle', 'package_title'), F('dep', 'departure_id'), F('date', 'departure_date', 'date'), F('from', 'from_city'), F('hotel', 'hotel'), F('sharing', 'sharing'),
+      /* seat hold: epoch ms until which a website booking keeps its seats without payment; absent = held until cancelled */
+      F('holdUntil', 'hold_until', 'num', { opt: true }),
       F('ad', 'adults', 'int', { def: 1 }), F('ch', 'children', 'int'), F('inf', 'infants', 'int'), F('name', 'name'), F('phone', 'phone'), F('email', 'email'),
       F('names', 'traveller_names'), F('notes', 'customer_note'), F('pay', 'pay_option'), F('coupon', 'coupon'), F('total', 'total', 'int'), F('adv', 'advance', 'int'),
       F('status', 'stage', 'int', { def: 1 }), F('cancelled', 'cancelled', 'bool'), F('source', 'source', 'str', { opt: true }), F('quoteConfirmed', 'quote_confirmed', 'bool', { opt: true })],
@@ -46,8 +48,13 @@ const COLLECTIONS = {
   },
   departures: {
     table: 'departures',
-    fields: [F('pkg', 'package_id'), F('pkgTitle', 'package_title'), F('date', 'departure_date', 'date'), F('seats', 'seats', 'int'), F('booked', 'booked', 'int'),
-      F('status', 'status', 'str', { def: 'Open' }), F('captain', 'captain'), F('note', 'note')],
+    /* booked = seats sold outside the website; website bookings linked by departure_id are counted live (DepartureService).
+       Per-person prices by sharing: an empty price means that sharing type is not offered (double falls back to the package price).
+       status: Open / Closed (no new bookings) / Cancelled.  partner: inherit (package setting) / on / off. */
+    fields: [F('pkg', 'package_id'), F('pkgTitle', 'package_title'), F('date', 'departure_date', 'date'), F('end', 'end_date', 'date'), F('seats', 'seats', 'int'), F('booked', 'booked', 'int'),
+      F('status', 'status', 'str', { def: 'Open' }), F('captain', 'captain'), F('note', 'note'),
+      F('pDouble', 'price_double', 'int', { opt: true }), F('pSolo', 'price_solo', 'int', { opt: true }), F('pTriple', 'price_triple', 'int', { opt: true }), F('pQuad', 'price_quad', 'int', { opt: true }),
+      F('cutoff', 'booking_cutoff', 'date'), F('partner', 'partner_mode', 'str', { def: 'inherit' })],
   },
   packages: {
     table: 'package_overrides',
