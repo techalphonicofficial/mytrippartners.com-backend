@@ -27,6 +27,21 @@ const config = Object.freeze({
     connectionLimit: +env.MYSQL_POOL || 10,
   },
   render: { cacheMax: +env.RENDER_CACHE_MAX || 2000 },
+  /* PAYMENT_MODE=test: nothing leaves the server — emails, WhatsApp messages and login codes are kept in the
+     dashboard's Notifications outbox (and the login code is shown on screen) so the whole flow can be tried
+     before the providers are connected. Only ever set from the server environment, never from the dashboard. */
+  testMode: String(env.PAYMENT_MODE || '').toLowerCase() === 'test',
+  /* public website address, used in links inside emails / messages */
+  siteUrl: (env.SITE_URL || env.NEXT_URL || 'https://www.trippartner.com').replace(/\/$/, ''),
+  /* website customers (OTP login) */
+  customer: { ttlMs: 30 * 864e5, cookie: 'tp_user' },
+  /* email: sent through SMTP when SMTP_HOST is set (needs `npm i nodemailer`); otherwise every email is "Skipped" */
+  smtp: {
+    host: env.SMTP_HOST || '', port: +env.SMTP_PORT || 587, secure: env.SMTP_SECURE === '1' || +env.SMTP_PORT === 465,
+    user: env.SMTP_USER || '', pass: env.SMTP_PASS || '', from: env.SMTP_FROM || env.SMTP_USER || '',
+  },
+  /* WhatsApp Cloud API (Meta): needs both values, and WhatsApp turned on in the dashboard settings */
+  whatsapp: { token: env.WHATSAPP_TOKEN || '', phoneId: env.WHATSAPP_PHONE_ID || '', api: (env.WHATSAPP_API || 'https://graph.facebook.com/v21.0').replace(/\/$/, '') },
   /* Next.js website (client/): told to refresh its cached content whenever content changes */
   next: { url: (env.NEXT_URL || '').replace(/\/$/, ''), revalidateSecret: env.REVALIDATE_SECRET || '' },
 });

@@ -4,8 +4,9 @@ const BookingService = require('../services/BookingService');
 const PartnerService = require('../services/PartnerService');
 const SeoService = require('../services/SeoService');
 const Activity = require('../services/ActivityService');
+const NotifyService = require('../services/NotifyService');
 const { can } = require('../services/policy');
-const { forbidden } = require('../utils/errors');
+const { forbidden, notFound } = require('../utils/errors');
 
 const privateFile = (res, file) => { res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }); res.sendFile(file); };
 
@@ -34,6 +35,14 @@ module.exports = {
   async decideProof(req, res) {
     if (!can(req.staff, 'bookings', 'w')) throw forbidden();
     res.json(await BookingService.decideProof(req.staff, req.params.ref, req.params.pid, req.body || {}));
+  },
+  /* notifications outbox: channel status + counts, and Retry (admin / operations) */
+  async notifyStatus(req, res) { if (!can(req.staff, 'notifications', 'r')) throw forbidden(); res.json(await NotifyService.status()); },
+  async notifyRetry(req, res) {
+    if (!['admin', 'ops'].includes(req.staff.role)) throw forbidden('Only admin or operations can resend messages.');
+    const n = await NotifyService.retry(req.staff, req.params.id); if (!n) throw notFound();
+    await Activity.log(req.staff, 'retried notification', 'notifications', n.id, `${n.channel} · ${n.kind} · ${n.status}`);
+    res.json(n);
   },
   seoData: async (req, res) => res.json(await SeoService.data(req.staff)),
   seoPublish: async (req, res) => res.json(await SeoService.publish(req.staff)),

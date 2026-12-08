@@ -7,6 +7,7 @@ const { SHARING_KEYS } = require('../content/departureRules');
 const Activity = require('./ActivityService');
 const FileStorage = require('./FileStorage');
 const Departures = require('./DepartureService');
+const Notify = require('./NotifyService');
 
 /* ---------- price (same rules as the website's price summary, lib/booking/calc.js) ---------- */
 const HOTEL_MULT = { std: 1, dlx: 1.25, prm: 1.6 };
@@ -71,6 +72,7 @@ const BookingService = {
     if (!S(b.name) || !phoneOk(b.phone)) throw badRequest('Name and a valid mobile number are required.');
     const l = await repos.leads.create({ subject: S(b.subject, 160), name: S(b.name, 80), phone: S(b.phone, 20), email: S(b.email, 120), month: S(b.month, 40), pax: S(b.pax, 60), msg: S(b.msg, 1000), source: S(b.source || 'Website', 40), status: 'New', assigned: '', followup: '', notes: [] }, 'EQ' + uid());
     await Activity.log(null, 'new lead', 'leads', l.id, l.subject);
+    await Notify.send('lead_new_staff', l);
     return { ok: true, id: l.id };
   },
 
@@ -115,6 +117,7 @@ const BookingService = {
       bk = await repos.bookings.create({ ...base, pkg: pkg.id, pkgTitle: pkg.title, date, hotel, ad, ch, inf: N(b.inf, 0, 10), coupon: cp.ok ? cp.code : '', total: q.total, adv: q.adv }, ref);
     }
     await Activity.log(null, 'new booking request', 'bookings', bk.id, bk.pkgTitle + (bk.dep ? ` · ${bk.date} · ${bk.sharing}` : ''));
+    await BookingService.notifyNew(bk);
     return { ok: true, ref: bk.id, total: bk.total, adv: bk.adv, coupon: bk.coupon, holdUntil: bk.holdUntil || null };
   },
 
@@ -149,16 +152,19 @@ const BookingService = {
       const notes = [...(b.staffNotes || [])], seat = await keepSeats(conn, b, 'System', notes);
       const upd = await repos.bookings.update(b.id, { proofs: [...proofs, pr], ...seat, ...(notes.length > (b.staffNotes || []).length ? { staffNotes: notes } : {}) }, conn);
       await Activity.log(null, 'payment proof submitted', 'bookings', b.id, `${inr(amount)} · ${mode} · UTR ${mask(utr)}`, conn);
-      return { ok: true, id, booking: publicBooking(upd) };
+      return { ok: true, id, booking: publicBooking(upd), notify: { b: upd, p: pr } };
     }).catch(e => { if (saved) FileStorage.remove('payments', saved, file); throw e; });
-    return result;
+    const { notify, ...res } = result;
+    await Notify.send('proof_new_staff', notify, { ref: notify.b.id });
+    return res;
   },
 
   /* staff decision on a proof: approve → payment + receipt no. (+ stage "Advance paid"), reject → reason */
   async decideProof(staff, ref, pid, x) {
-    return transaction(async conn => {
+    let pr;
+    const d = await transaction(async conn => {
       const b = await repos.bookings.get(ref, conn, { lock: true }); if (!b) throw notFound('Booking not found.');
-      const proofs = (b.proofs || []).map(p => ({ ...p })), pr = proofs.find(p => p.id === pid);
+      const proofs = (b.proofs || []).map(p => ({ ...p })); pr = proofs.find(p => p.id === pid);
       if (!pr) throw notFound('Proof not found.');
       if (pr.status !== 'Pending') throw badRequest(`This proof is already ${pr.status.toLowerCase()}.`);
       const at = now(), patch = { proofs }, notes = [...(b.staffNotes || [])];
@@ -180,6 +186,14 @@ const BookingService = {
       await Activity.log(staff, x.action === 'approve' ? 'approved payment proof' : 'rejected payment proof', 'bookings', b.id, pr.id + (pr.receipt ? ' · ' + pr.receipt : '') + (pr.reason ? ' · ' + pr.reason : ''), conn);
       return d;
     });
+    await Notify.send(pr.status === 'Approved' ? 'proof_approved' : 'proof_rejected', { b: d, p: pr, id: d.id }, { email: d.email, phone: d.phone });
+    return d;
+  },
+
+  /* a new booking (website or dashboard): confirmation to the customer, alert to staff */
+  async notifyNew(bk) {
+    await Notify.send('booking_new', bk, { email: bk.email, phone: bk.phone });
+    await Notify.send('booking_new_staff', bk);
   },
 
   async proofFile(ref, file) {

@@ -2,6 +2,7 @@
 const config = require('../config');
 const logger = require('../utils/logger');
 const AuthService = require('../services/AuthService');
+const CustomerService = require('../services/CustomerService');
 const { tooMany } = require('../utils/errors');
 
 /* lets route handlers be async functions; rejected promises go to the error handler */
@@ -32,6 +33,10 @@ const tokenOf = req => (req.headers.authorization || '').replace(/^Bearer /, '')
 
 const authenticate = asyncHandler(async (req, res, next) => { req.staff = await AuthService.authenticate(tokenOf(req)); req.token = tokenOf(req); next(); });
 
+/* website customer from the tp_user cookie (req.customer = null when not logged in) */
+const customerToken = req => cookies(req)[config.customer.cookie] || '';
+const customer = asyncHandler(async (req, res, next) => { req.customerToken = customerToken(req); req.customer = await CustomerService.fromToken(req.customerToken); next(); });
+
 /* JSON body limits: document uploads get more room */
 const bodyLimits = express => {
   const small = express.json({ limit: '200kb' }), docs = express.json({ limit: '9mb' }), content = express.json({ limit: '2mb' });
@@ -46,4 +51,4 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
   res.status(500).json({ error: 'Something went wrong.' });
 }
 
-module.exports = { asyncHandler, securityHeaders, rateLimit, authenticate, tokenOf, bodyLimits, errorHandler };
+module.exports = { asyncHandler, securityHeaders, rateLimit, authenticate, customer, tokenOf, bodyLimits, errorHandler };

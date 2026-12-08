@@ -64,6 +64,11 @@ Code layout and design: see [../ARCHITECTURE.md](../ARCHITECTURE.md).
 | `BACKUP_DIR` | `backups/` | Where `npm run backup` writes |
 | `TRUST_PROXY` | loopback | Express trust-proxy setting (Nginx on the same machine) |
 | `LOG_LEVEL` | info | debug / info / warn / error |
+| `PAYMENT_MODE` | — | `test` = test mode: no email, WhatsApp or SMS leaves the server; every message and login code is kept in the dashboard (Admin → Notifications) and the login code is shown on the website. **Never set on the live server.** |
+| `SITE_URL` | `NEXT_URL` | Public website address used in links inside emails / messages (e.g. `https://www.trippartner.com`) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | — / 587 / off | Email server. Without `SMTP_HOST` emails are "Skipped" in the outbox. Needs `npm i nodemailer` |
+| `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | — | Email login and sender address |
+| `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_ID` | — | WhatsApp Cloud API (Meta). Messages go out only when both are set **and** WhatsApp is turned on in Site settings |
 
 ## How the website works now
 

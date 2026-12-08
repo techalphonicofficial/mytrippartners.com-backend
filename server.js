@@ -21,6 +21,8 @@ const { migrate } = require('./src/db/migrator');
 const BootstrapService = require('./src/services/BootstrapService');
 const { createApp } = require('./src/app');
 const logger = require('./src/utils/logger');
+const NotifyService = require('./src/services/NotifyService');
+const CustomerService = require('./src/services/CustomerService');
 
 /* connect → migrate → first-run setup; resolves when the app can serve requests */
 async function init() {
@@ -35,6 +37,10 @@ const close = () => db.close();
 
 if (require.main === module) {
   ready.then(async () => {
+    /* outbox delivery + clean-up of expired customer sessions and old login codes */
+    NotifyService.startWorker();
+    setInterval(() => CustomerService.purgeExpired().catch(e => logger.warn('purge failed', { error: e.message })), 3600e3).unref();
+    if (config.testMode) logger.warn('TEST MODE (PAYMENT_MODE=test): emails, WhatsApp and login codes are kept in the outbox, nothing is sent');
     const server = app.listen(config.port, () => logger.info(`TripPartner on http://localhost:${config.port}  (dashboard: /admin)  MySQL: ${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database}`));
     const shutdown = () => { logger.info('shutting down'); server.close(() => close().finally(() => process.exit(0))); setTimeout(() => process.exit(1), 10e3).unref(); };
     process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);

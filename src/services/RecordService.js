@@ -12,6 +12,7 @@ const Departures = require('./DepartureService');
 const { addDays } = require('../content/departureRules');
 const { transaction, getPool } = require('../db/pool');
 const { changed, SITE_COLLECTIONS } = require('./events');
+const Notify = require('./NotifyService');
 
 const out = (col, d) => (col === 'staff' ? AuthService.publicStaff(d) : d);
 const seatsOf = b => (+b.ad || 0) + (+b.ch || 0);
@@ -59,6 +60,8 @@ function guard(staff, col, op) {
   if (!COLS.includes(col)) throw forbidden();
   if (op === 'd') { if (['activity', 'settings'].includes(col) || !(staff.role === 'admin' || can(staff, col, 'd'))) throw forbidden('Only an admin can delete.'); return; }
   if (op === 'w' && col === 'activity') throw forbidden();
+  /* the outbox is written by the system only (staff retry through its own endpoint); customers sign up themselves */
+  if (op === 'w' && col === 'notifications') throw forbidden('Messages cannot be edited. Use Retry.');
   if (!can(staff, col, op)) throw forbidden();
 }
 const touched = col => { if (SITE_COLLECTIONS.has(col)) changed(col); };
@@ -68,7 +71,7 @@ const RecordService = {
 
   async list(staff, col, { limit } = {}) {
     guard(staff, col, 'r');
-    const rows = await repos[col].list({ limit: col === 'activity' ? (+limit || 300) : undefined });
+    const rows = await repos[col].list({ limit: col === 'activity' ? (+limit || 300) : col === 'notifications' ? (+limit || 500) : undefined });
     if (col === 'departures') return Departures.withSeats(rows);
     return rows.map(r => out(col, r));
   },
@@ -82,6 +85,7 @@ const RecordService = {
 
   async create(staff, col, body) {
     guard(staff, col, 'w');
+    if (col === 'customers') throw forbidden('Customers create their account by logging in on the website.');
     const b = { ...(body || {}) };
     if (col === 'staff') {
       if (!/^\S+@\S+\.\S+$/.test(b.email || '') || String(b.password || '').length < 8) throw badRequest('Valid email and a password of 8+ characters are required.');
@@ -104,6 +108,7 @@ const RecordService = {
       ? await transaction(async conn => repos.bookings.create(await departureBooking(conn, null, b), b.id, conn))
       : await repos[col].create(b, b.id);
     await Activity.log(staff, 'created', col, d.id, b.name || b.title || b.code || b.subject || '');
+    if (col === 'bookings') await BookingService.notifyNew(d);
     touched(col);
     return out(col, d);
   },
@@ -117,6 +122,7 @@ const RecordService = {
       if (b.email) { b.email = String(b.email).toLowerCase(); const other = await repos.staff.findBy('email', b.email); if (other && other.id !== id) throw badRequest('A staff member with this email exists.'); }
     }
     if (col === 'partners') b = await PartnerService.applyDecision(id, b);
+    if (col === 'customers') b = { ...('active' in b ? { active: !!b.active } : {}), ...('name' in b ? { name: S(b.name, 80) } : {}) }; /* the verified number / email never changes */
     if (col === 'coupons' && b.code != null) { b.code = S(b.code, 30).toUpperCase(); const other = await repos.coupons.findBy('code', b.code); if (other && other.id !== id) throw badRequest('A coupon with this code already exists.'); }
     if (col === 'redirects' && (b.from != null || b.to != null)) {
       const cur = await repos.redirects.get(id); if (!cur) throw notFound();
@@ -132,10 +138,10 @@ const RecordService = {
         if (+w.seats && w.taken > +w.seats) throw badRequest(`${w.taken} seats are already taken (${w.held} booked on the website + ${+w.booked || 0} sold offline). Total seats cannot be less than that.`);
       }
     }
-    let d;
+    let d, before;
     if (col === 'bookings') {
       d = await transaction(async conn => {
-        const cur = await repos.bookings.get(id, conn, { lock: true }); if (!cur) return null;
+        const cur = before = await repos.bookings.get(id, conn, { lock: true }); if (!cur) return null;
         const p = { ...b };
         /* a payment recorded by staff keeps the seats, like an approved proof */
         if (Array.isArray(p.payments) && p.payments.length > (cur.payments || []).length) {
@@ -149,6 +155,11 @@ const RecordService = {
       });
     } else d = await repos[col].update(id, b);
     if (!d) throw notFound();
+    /* the customer hears about a new stage or a cancellation */
+    if (col === 'bookings' && before) {
+      if (d.cancelled && !before.cancelled) await Notify.send('booking_cancelled', d, { email: d.email, phone: d.phone });
+      else if (!d.cancelled && +d.status !== +before.status) await Notify.send('booking_stage', d, { email: d.email, phone: d.phone });
+    }
     await Activity.log(staff, 'updated', col, id, Object.keys(b).filter(k => k !== 'pass').join(', '));
     touched(col);
     return out(col, d);

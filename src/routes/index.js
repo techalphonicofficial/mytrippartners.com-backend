@@ -1,10 +1,11 @@
 /* Route table: URL → middleware → controller. */
 const express = require('express');
-const { asyncHandler: h, rateLimit, authenticate } = require('../middleware');
+const { asyncHandler: h, rateLimit, authenticate, customer: withCustomer } = require('../middleware');
 const auth = require('../controllers/authController');
 const pub = require('../controllers/publicController');
 const admin = require('../controllers/adminController');
 const content = require('../controllers/contentController');
+const customer = require('../controllers/customerController');
 
 /* /api/public — called by the website (rate-limited, no login) */
 function publicRoutes() {
@@ -14,6 +15,13 @@ function publicRoutes() {
   r.get('/redirects', h(pub.redirects)); /* read by the website's proxy (cached) */
   r.post('/redirects/hit', h(pub.redirectHit)); /* hit counter for a served redirect */
   r.get('/departures', rateLimit(120, 60e3, 'deps:'), h(pub.departures)); /* live seats, read by package / booking pages */
+  /* customer accounts: OTP login (cookie tp_user) and My Trips */
+  r.get('/me', rateLimit(120, 60e3, 'me:'), withCustomer, h(customer.me));
+  r.post('/auth/otp', rateLimit(8, 10 * 60e3, 'otp:'), h(customer.requestOtp));
+  r.post('/auth/verify', rateLimit(20, 10 * 60e3, 'otpv:'), h(customer.verify));
+  r.post('/auth/logout', withCustomer, h(customer.logout));
+  r.post('/me', rateLimit(20, 60e3, 'mep:'), withCustomer, h(customer.updateMe));
+  r.get('/me/trips', rateLimit(60, 60e3, 'trips:'), withCustomer, h(customer.trips));
   r.use(rateLimit(30, 60e3));
   r.post('/leads', h(pub.createLead));
   r.post('/bookings', h(pub.createBooking));
@@ -58,6 +66,10 @@ function apiRoutes() {
   r.get('/partner-docs/:id/:file', h(admin.partnerDoc));
   r.get('/payment-proofs/:ref/:file', h(admin.paymentProof));
   r.post('/bookings/:ref/proofs/:pid/decision', h(admin.decideProof));
+
+  /* notifications outbox */
+  r.get('/notify/status', h(admin.notifyStatus));
+  r.post('/notifications/:id/retry', h(admin.notifyRetry));
 
   /* generic collections */
   r.get('/:col', h(admin.list));

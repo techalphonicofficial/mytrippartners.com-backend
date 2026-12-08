@@ -62,8 +62,8 @@ const ic = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidde
 /* ---------- roles & domain constants ---------- */
 const PERM = {
   admin: '*',
-  sales: { leads: 'rw', bookings: 'rw', departures: 'r', packages: 'r', coupons: 'r', partners: 'r', partner_requests: 'r', proposals: 'r', reviews: 'r', settings: 'r', activity: 'r', seo_pages: 'r', seo_templates: 'r', redirects: 'r', content: 'r' },
-  ops: { leads: 'r', bookings: 'rw', departures: 'rwd', packages: 'rw', coupons: 'rw', partners: 'rw', partner_requests: 'rw', proposals: 'rw', reviews: 'rw', settings: 'r', activity: 'r', seo_pages: 'rw', seo_templates: 'rw', redirects: 'rwd', content: 'rwd' },
+  sales: { leads: 'rw', bookings: 'rw', departures: 'r', packages: 'r', coupons: 'r', partners: 'r', partner_requests: 'r', proposals: 'r', reviews: 'r', settings: 'r', activity: 'r', seo_pages: 'r', seo_templates: 'r', redirects: 'r', content: 'r', customers: 'r', notifications: 'r' },
+  ops: { leads: 'r', bookings: 'rw', departures: 'rwd', packages: 'rw', coupons: 'rw', partners: 'rw', partner_requests: 'rw', proposals: 'rw', reviews: 'rw', settings: 'r', activity: 'r', seo_pages: 'rw', seo_templates: 'rw', redirects: 'rwd', content: 'rwd', customers: 'r', notifications: 'r' },
 };
 const can = (col, op) => { if (!ME) return false; const p = PERM[ME.role]; if (p === '*') return true; return !!(p && p[col] && p[col].includes(op)); };
 const LEAD_ST = ['New', 'Contacted', 'Quoted', 'Won', 'Lost'];
@@ -346,12 +346,12 @@ function renderLogin(msg) {
    Shell + router
    ===================================================================== */
 const NAV = [
-  ['Main', [['overview', 'Overview', 'home', null], ['leads', 'Leads', 'lead', 'leads'], ['bookings', 'Bookings', 'bag', 'bookings'], ['proofs', 'Payment proofs', 'rupee', 'bookings'], ['departures', 'Departures', 'cal', 'departures']]],
+  ['Main', [['overview', 'Overview', 'home', null], ['leads', 'Leads', 'lead', 'leads'], ['bookings', 'Bookings', 'bag', 'bookings'], ['proofs', 'Payment proofs', 'rupee', 'bookings'], ['departures', 'Departures', 'cal', 'departures'], ['customers', 'Customers', 'users', 'customers']]],
   ['Catalogue', [['packages', 'Packages & prices', 'box', 'packages'], ['coupons', 'Coupons', 'tag', 'coupons'], ['reviews', 'Reviews', 'star', 'reviews']]],
   ['Website', [['content', 'Website content', 'layout', 'content']]],
   ['Community', [['partners', 'Travel Partner', 'users', 'partners']]],
   ['Marketing', [['seo', 'SEO & pSEO', 'globe', 'seo_pages']]],
-  ['Admin', [['staff', 'Staff & roles', 'shield', 'staff'], ['settings', 'Site settings', 'gear', 'settings'], ['activity', 'Activity log', 'clock', 'activity']]],
+  ['Admin', [['staff', 'Staff & roles', 'shield', 'staff'], ['settings', 'Site settings', 'gear', 'settings'], ['notifications', 'Notifications', 'mail', 'notifications'], ['activity', 'Activity log', 'clock', 'activity']]],
 ];
 const TITLES = Object.fromEntries(NAV.flatMap(g => g[1]).map(([k, l]) => [k, l]));
 function shell() {
@@ -456,7 +456,7 @@ PAGES.overview = async () => {
 /* =====================================================================
    Leads
    ===================================================================== */
-const F = { leads: { tab: 'all', q: '', src: '', who: '' }, bookings: { tab: 'all', q: '' }, deps: { tab: 'upcoming', q: '' }, pkgs: { tab: 'all', q: '' }, partners: { tab: 'profiles' }, act: { col: '' } };
+const F = { leads: { tab: 'all', q: '', src: '', who: '' }, bookings: { tab: 'all', q: '' }, deps: { tab: 'upcoming', q: '' }, pkgs: { tab: 'all', q: '' }, partners: { tab: 'profiles' }, act: { col: '' }, cust: { q: '' }, nt: { status: '', channel: '', q: '' } };
 PAGES.leads = async id => {
   await load('leads', 'staff');
   const draw = () => {
@@ -983,6 +983,7 @@ PAGES.settings = async () => {
     ${String(s.phone || '').includes('00000') ? `<p class="notice" style="margin-top:12px;background:var(--amber-soft)">${ic('alert')} The phone and WhatsApp numbers are still placeholders. Add your real numbers before going live.</p>` : ''}</form>
    <div style="display:grid;gap:18px;align-content:start">
     <form class="card" id="bs"><h3>${ic('cal')} Bookings &amp; seats</h3><div class="fg">${fld('Advance at booking (%)', 'advancePct', s.advancePct ?? 20, 'number', 'min="1" max="100" ' + dis)}${fld('Hold seats without payment (minutes)', 'holdMinutes', s.holdMinutes ?? 60, 'number', 'min="5" max="10080" ' + dis)}${fld('Close bookings (days before departure)', 'bookCloseDays', s.bookCloseDays ?? 2, 'number', 'min="0" max="60" ' + dis)}${fld('GST on trips (%)', 'gstPct', s.gstPct ?? 5, 'number', 'min="0" max="28" ' + dis)}</div><p class="muted" style="font-size:12.5px">A website booking on a departure keeps its seats for the hold time; once the customer sends a payment proof (or you record a payment) the seats stay booked until the booking is cancelled. A departure’s own “Booking closes on” date overrides the days-before rule.</p><h3 style="margin-top:14px">${ic('users')} Website menu</h3><div>${chk('Show the old “Travel Partner” menu in the header (the new “Partner Trips” menu is always shown)', 'oldPartnerMenu', !!s.oldPartnerMenu)}</div>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
+    <form class="card" id="nf"><h3>${ic('mail')} Notifications</h3><p class="muted" style="font-size:12.5px;margin-top:0">Customers get an email (and WhatsApp, when turned on) for their booking, payments, stage changes and login codes. Staff alerts (new booking, enquiry, payment proof) go to the address below. Every message is listed under Admin → Notifications.</p><div class="fg">${fld('Staff alert email', 'notifyEmail', s.notifyEmail || '', 'email', `placeholder="${esc(s.email || 'bookings@yourdomain.com')}" ` + dis)}</div><div style="margin-top:10px">${chk('Send WhatsApp messages to customers (needs the WhatsApp API keys on the server; until then messages are skipped)', 'waEnabled', !!s.waEnabled)}</div>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
     <form class="card" id="pw"><h3>${ic('shield')} My password</h3><div class="fg">${fld('Current password', 'current', '', 'password', 'autocomplete="current-password" required')}${fld('New password (8+ characters)', 'next', '', 'password', 'autocomplete="new-password" required minlength="8"')}</div><div class="acts" style="margin-top:12px"><button class="btn g" type="submit">Change password</button></div></form>
     <div class="card"><h3>${ic('gear')} Connect the website</h3><p class="muted" style="font-size:13px;margin-top:0">In the website’s <code>src/data.js</code>, set the backend address and rebuild. Enquiries, bookings, partner profiles and coupons will then flow into this dashboard, and prices, departures and the announcement here will show on the site.</p>
      <pre style="background:var(--surface-2);padding:10px;border-radius:10px;overflow:auto;font-size:12.5px">CONFIG.api = '${esc(siteURL)}/api/public';</pre>
@@ -990,8 +991,98 @@ PAGES.settings = async () => {
    </div></div>`;
   const sf = $('#sf'); if (w) sf.onsubmit = async e => { e.preventDefault(); const x = formData(sf); x.whatsapp = x.whatsapp.replace(/\D/g, ''); if (x.bankIfsc) x.bankIfsc = x.bankIfsc.toUpperCase(); if (x.payUpi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(x.payUpi)) return toast('UPI ID looks wrong — it should look like name@bank', true); try { await api.update('settings', 'site', x); toast('Settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
   const bs = $('#bs'); if (w) bs.onsubmit = async e => { e.preventDefault(); const x = formData(bs); for (const k of ['advancePct', 'holdMinutes', 'bookCloseDays', 'gstPct']) if (x[k] === '') return toast('Fill in every number', true); if (!(x.advancePct >= 1 && x.advancePct <= 100)) return toast('Advance must be 1–100%', true); try { await api.update('settings', 'site', x); toast('Booking settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
+  const nf = $('#nf'); if (w) nf.onsubmit = async e => { e.preventDefault(); const x = formData(nf); if (x.notifyEmail && !/^\S+@\S+\.\S+$/.test(x.notifyEmail)) return toast('Staff alert email looks wrong', true); try { await api.update('settings', 'site', x); toast('Notification settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
   $('#pw').onsubmit = async e => { e.preventDefault(); const x = formData(e.target); try { await http('POST', 'auth/password', x); toast('Password changed'); e.target.reset(); } catch (err) { fail(err); } };
 };
+
+/* =====================================================================
+   Customers (website accounts, OTP login)
+   ===================================================================== */
+const custBookings = c => (DATA.bookings || []).filter(b => (c.phone && digits(b.phone) === digits(c.phone)) || (c.email && String(b.email || '').toLowerCase() === c.email.toLowerCase()));
+PAGES.customers = async id => {
+  if (MODE === 'demo') { $('#page').innerHTML = `<div class="card"><h3>${ic('users')} Customers</h3><p class="muted">Customer accounts (OTP login on the website) need the backend. Not available in demo mode.</p></div>`; return; }
+  await load('customers', 'bookings');
+  const draw = () => {
+    const f = F.cust, s = f.q.toLowerCase(), sd = s.replace(/\D/g, '');
+    const rows = DATA.customers.filter(c => !s || [c.name, c.email, c.id].some(x => String(x || '').toLowerCase().includes(s)) || (sd.length >= 4 && digits(c.phone).includes(sd)));
+    $('#page').innerHTML = `<div class="toolbar"><input type="search" id="q" placeholder="Search name, mobile or email" value="${esc(f.q)}" aria-label="Search customers"><span class="muted" style="font-size:13px">${DATA.customers.length} customer${DATA.customers.length === 1 ? '' : 's'} · they sign up by logging in on the website with a one-time code</span></div>
+     ${table({ id: 'cust', rows, open: r => r.id, empty: 'No customer has logged in on the website yet.', cols: [
+       { k: 'name', label: 'Customer', sort: true, html: r => `<b>${esc(r.name || 'No name yet')}</b><small class="num">${esc(r.phone || r.email)}</small>` },
+       { k: 'via', label: 'Logs in with', sort: r => (r.phone ? 'm' : 'e'), html: r => `<span class="pill">${r.phone ? 'Mobile' : 'Email'}</span>` },
+       { k: 'bk', label: 'Bookings', cls: 'r', sort: r => custBookings(r).length, html: r => `<span class="num">${custBookings(r).length}</span>` },
+       { k: 'logins', label: 'Logins', cls: 'r', sort: true, html: r => `<span class="num">${+r.logins || 0}</span>` },
+       { k: 'lastLogin', label: 'Last login', sort: true, html: r => r.lastLogin ? `<span title="${esc(fmtDT(r.lastLogin))}">${ago(r.lastLogin)}</span>` : '—' },
+       { k: 'active', label: 'Status', sort: r => (r.active ? 1 : 0), html: r => r.active ? `<span class="st ok">${ic('check')}Active</span>` : `<span class="st bad">${ic('x')}Blocked</span>` },
+       { k: 'created', label: 'Joined', sort: true, html: r => `<span class="num">${fmtD(String(r.created).slice(0, 10))}</span>` }] })}`;
+    $('#q').oninput = e => { f.q = e.target.value; clearTimeout(draw.t); draw.t = setTimeout(() => { draw(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250); };
+    bindTable($('#page'), 'cust', draw, cid => { setHash('#/customers/' + cid); custDrawer(cid, draw); });
+  };
+  draw();
+  if (id) custDrawer(id, draw);
+};
+function custDrawer(id, redraw) {
+  const c = DATA.customers.find(x => x.id === id); if (!c) return toast('Customer not found', true);
+  const bks = custBookings(c), w = ME.role === 'admin';
+  openDrawer(c.name || c.phone || c.email, `${dl([['Name', esc(c.name || '—')], ['Mobile', c.phone ? `<span class="num">${esc(c.phone)}</span> <small class="muted">verified by OTP</small>` : ''], ['Email', c.email ? `${esc(c.email)} <small class="muted">verified by OTP</small>` : ''], ['Joined', fmtDT(c.created)], ['Last login', c.lastLogin ? fmtDT(c.lastLogin) : '—'], ['Logins', +c.logins || 0], ['Status', c.active ? 'Active' : 'Blocked — cannot log in']])}
+    <h4 style="margin:18px 0 8px">Bookings with this ${c.phone ? 'mobile number' : 'email'} (${bks.length})</h4>
+    ${bks.length ? `<ul class="tl">${bks.map(b => `<li><a href="#/bookings/${esc(b.id)}"><b>${esc(b.id)}</b></a> · ${esc(pkgTitle(b.pkg, b.pkgTitle))}<small>${fmtD(b.date)} · ${inr(b.total)} · ${b.cancelled ? 'Cancelled' : esc(STAGES[(b.status || 1) - 1])}</small></li>`).join('')}</ul>` : '<p class="muted">No bookings yet.</p>'}
+    <p class="muted" style="font-size:12.5px">The customer sees these bookings, their enquiries and payments in My Trips after logging in.</p>
+    ${w ? `<div class="acts" style="margin-top:14px"><button class="btn ${c.active ? 'g' : ''}" id="cblock">${c.active ? 'Block login' : 'Unblock'}</button></div>` : ''}`, root => {
+    const b = $('#cblock', root); if (b) b.onclick = async () => {
+      if (c.active && !confirm('Block this customer? They are logged out and cannot log in until unblocked. Their bookings are not changed.')) return;
+      try { const r = await api.update('customers', c.id, { active: !c.active }); Object.assign(c, r); toast(r.active ? 'Customer unblocked' : 'Customer blocked'); closeDrawer(); redraw(); } catch (e) { fail(e); }
+    };
+  });
+  dwClose = () => setHash('#/customers');
+}
+
+/* =====================================================================
+   Notifications outbox (email / WhatsApp / SMS with delivery status)
+   ===================================================================== */
+const NT_ST = { Queued: ['warn', 'clock', 'Waiting'], Sending: ['warn', 'clock', 'Sending'], Sent: ['ok', 'check', 'Sent'], Failed: ['bad', 'x', 'Failed'], Skipped: ['', 'pause', 'Skipped'], Test: ['new', 'dot', 'Test — not sent'] };
+const NT_CH = { email: 'Email', whatsapp: 'WhatsApp', sms: 'SMS' };
+const NT_KIND = { otp: 'Login code', booking_new: 'Booking received', booking_new_staff: 'New booking (staff)', booking_stage: 'Booking stage', booking_cancelled: 'Booking cancelled', proof_new_staff: 'Payment proof (staff)', proof_approved: 'Payment verified', proof_rejected: 'Payment proof rejected', lead_new_staff: 'New enquiry (staff)' };
+const ntChip = n => { const [c, i, l] = NT_ST[n.status] || ['', 'dot', n.status]; return `<span class="st ${c}">${ic(i)}${esc(l)}</span>`; };
+PAGES.notifications = async id => {
+  if (MODE === 'demo') { $('#page').innerHTML = `<div class="card"><h3>${ic('mail')} Notifications</h3><p class="muted">The outbox needs the backend. Not available in demo mode.</p></div>`; return; }
+  const [st] = await Promise.all([http('GET', 'notify/status'), load('notifications')]);
+  const draw = () => {
+    const f = F.nt, s = f.q.toLowerCase();
+    const rows = DATA.notifications.filter(n => (!f.status || n.status === f.status) && (!f.channel || n.channel === f.channel) && (!s || [n.to, n.ref, n.subject, n.kind].some(x => String(x || '').toLowerCase().includes(s))));
+    const chs = Object.entries(st.channels).map(([k, c]) => `<span class="st ${c.ready ? 'ok' : 'warn'}" title="${esc(c.why || 'Ready')}">${ic(c.ready ? 'check' : 'pause')}${NT_CH[k]}: ${c.ready ? 'ready' : 'off'}</span>`).join(' ');
+    $('#page').innerHTML = `${st.testMode ? `<p class="notice" style="background:var(--blue-soft);margin:0 0 14px">${ic('alert')} <b>Test mode is on</b> (PAYMENT_MODE=test in the server’s .env). Nothing is sent: every email, WhatsApp message and login code is kept here as “Test — not sent”. Remove the setting on the live server.</p>` : ''}
+     <div class="card" style="margin-bottom:14px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${chs}<span class="muted" style="font-size:12.5px">A channel that is not ready is skipped (the message stays here as “Skipped”). Email needs SMTP settings in the server .env; WhatsApp needs the API keys and the switch in Site settings; SMS has no provider yet.</span></div></div>
+     <div class="toolbar"><input type="search" id="q" placeholder="Search address, booking ref, subject" value="${esc(f.q)}" aria-label="Search messages">
+      <select id="fs" aria-label="Status"><option value="">All statuses</option>${opt(Object.keys(NT_ST).map(k => [k, NT_ST[k][2] + (st.counts[k] ? ` (${st.counts[k]})` : '')]), f.status)}</select>
+      <select id="fch" aria-label="Channel"><option value="">All channels</option>${opt(Object.entries(NT_CH), f.channel)}</select>
+      <span class="muted" style="font-size:13px">Latest ${DATA.notifications.length} messages</span></div>
+     ${table({ id: 'nt', rows, pageSize: 40, open: r => r.id, empty: 'No messages yet.', cols: [
+       { k: 'created', label: 'When', sort: true, html: r => `<span class="num" title="${esc(r.created)}">${fmtDT(r.created)}</span>` },
+       { k: 'channel', label: 'Channel', sort: true, html: r => `<span class="pill">${esc(NT_CH[r.channel] || r.channel)}</span>` },
+       { k: 'to', label: 'To', sort: true, html: r => `<span class="num">${esc(r.to)}</span>` },
+       { k: 'subject', label: 'Message', html: r => `<b>${esc(NT_KIND[r.kind] || r.kind)}</b><small>${esc(r.subject)}</small>` },
+       { k: 'ref', label: 'Record', sort: true, html: r => `<span class="num">${esc(r.ref || '')}</span>` },
+       { k: 'status', label: 'Status', sort: true, html: r => `${ntChip(r)}${r.error && r.status !== 'Test' ? `<small>${esc(r.error)}</small>` : ''}` }] })}`;
+    $('#q').oninput = e => { f.q = e.target.value; clearTimeout(draw.t); draw.t = setTimeout(() => { draw(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250); };
+    $('#fs').onchange = e => { f.status = e.target.value; draw(); };
+    $('#fch').onchange = e => { f.channel = e.target.value; draw(); };
+    bindTable($('#page'), 'nt', draw, nid => { setHash('#/notifications/' + nid); ntDrawer(nid, draw); });
+  };
+  PAGES.notifications.redraw = draw; draw();
+  if (id) ntDrawer(id, draw);
+};
+function ntDrawer(id, redraw) {
+  const n = DATA.notifications.find(x => x.id === id); if (!n) return toast('Message not found', true);
+  const w = ['admin', 'ops'].includes(ME.role), canRetry = w && ['Failed', 'Skipped', 'Test', 'Queued'].includes(n.status);
+  const refLink = /^TP\d/.test(n.ref) ? `<a href="#/bookings/${esc(n.ref)}">${esc(n.ref)}</a>` : /^EQ/.test(n.ref) ? `<a href="#/leads/${esc(n.ref)}">${esc(n.ref)}</a>` : esc(n.ref);
+  openDrawer(NT_KIND[n.kind] || n.kind, `${dl([['Status', ntChip(n)], ['Channel', esc(NT_CH[n.channel] || n.channel)], ['To', `<span class="num">${esc(n.to)}</span>`], ['Record', refLink], ['Queued', fmtDT(n.created)], ['Sent', n.sentAt ? fmtDT(n.sentAt) : ''], ['Tries', n.attempts || ''], ['Next try', n.status === 'Queued' && n.nextTry ? fmtDT(new Date(n.nextTry).toISOString()) : ''], ['Note', esc(n.error || '')]])}
+    <h4 style="margin:16px 0 6px">${esc(n.subject)}</h4><pre style="white-space:pre-wrap;background:var(--surface-2);padding:12px;border-radius:10px;font:inherit;font-size:13.5px;margin:0">${esc(n.body || '')}</pre>
+    ${n.kind === 'otp' && n.status !== 'Test' ? '<p class="muted" style="font-size:12.5px">Login codes are hidden once handled, so nobody can use them from here.</p>' : ''}
+    ${canRetry ? `<div class="acts" style="margin-top:14px"><button class="btn" id="ntretry">${n.status === 'Queued' ? 'Send now' : 'Retry'}</button></div><p class="muted" style="font-size:12.5px">${n.kind === 'otp' ? 'A login code is only valid for 5 minutes — the customer can simply ask for a new one.' : 'A channel that is still not set up is skipped again, with the reason.'}</p>` : ''}`, root => {
+    const b = $('#ntretry', root); if (b) b.onclick = async () => { b.disabled = true; try { const r = await http('POST', `notifications/${encodeURIComponent(n.id)}/retry`); Object.assign(n, r); toast(r.status === 'Sent' ? 'Sent' : `Status: ${(NT_ST[r.status] || [])[2] || r.status}`); closeDrawer(); redraw(); } catch (e) { fail(e); b.disabled = false; } };
+  });
+  dwClose = () => setHash('#/notifications');
+}
 
 /* =====================================================================
    Activity log

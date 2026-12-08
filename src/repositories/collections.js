@@ -95,6 +95,20 @@ const COLLECTIONS = {
   settings: {
     table: 'settings', document: true, /* key/value configuration: whole record kept in `data` */
   },
+  /* website customers (OTP login): the verified mobile number or email is the identity */
+  customers: {
+    table: 'customers',
+    fields: [F('name', 'name'), F('phone', 'phone'), F('email', 'email'), F('active', 'active', 'bool', { def: true }), F('logins', 'logins', 'int'), F('lastLogin', 'last_login_at', 'str', { opt: true })],
+    /* NULL (not '') when absent, so the unique keys allow many customers without a phone or an email */
+    derived: { phone_digits: d => digits(d.phone) || null, email_lc: d => String(d.email || '').trim().toLowerCase() || null },
+  },
+  /* outbox: every email / WhatsApp / SMS with its delivery status (NotifyService) */
+  notifications: {
+    table: 'notifications',
+    fields: [F('channel', 'channel', 'str', { def: 'email' }), F('to', 'to_addr'), F('kind', 'kind'), F('subject', 'subject'), F('body', 'body'), F('ref', 'ref'),
+      F('status', 'status', 'str', { def: 'Queued' }), F('attempts', 'attempts', 'int'), F('error', 'last_error'), F('nextTry', 'next_try_at', 'num'),
+      F('sentAt', 'sent_at', 'str', { opt: true }), F('batchKey', 'batch_key', 'str', { opt: true })],
+  },
   activity: {
     table: 'activity_log',
     fields: [F('by', 'by_name'), F('role', 'role'), F('action', 'action'), F('col', 'collection'), F('ref', 'ref'), F('note', 'note')],
