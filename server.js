@@ -29,6 +29,7 @@ async function init() {
   await db.connect();
   await migrate();
   await BootstrapService.run();
+  await require('./src/services/IntegrationService').load(); /* Razorpay / SMTP / WhatsApp keys set in the dashboard */
 }
 
 const app = createApp();
@@ -43,7 +44,11 @@ if (require.main === module) {
     /* Trip Partner: pending requests expire after the request cut-off */
     const TripPartner = require('./src/services/TripPartnerService');
     setInterval(() => TripPartner.expireDue().catch(e => logger.warn('partner expiry failed', { error: e.message })), 3600e3).unref();
-    if (config.testMode) logger.warn('TEST MODE (PAYMENT_MODE=test): emails, WhatsApp and login codes are kept in the outbox, nothing is sent');
+    /* balance timeline: pay links, reminders, pay-for-both fallback, auto-cancel after the due day */
+    const Payments = require('./src/services/PaymentService');
+    setTimeout(() => Payments.runTimeline().catch(e => logger.warn('balance timeline failed', { error: e.message })), 60e3).unref();
+    setInterval(() => Payments.runTimeline().catch(e => logger.warn('balance timeline failed', { error: e.message })), 3600e3).unref();
+    if (require('./src/services/IntegrationService').testMode()) logger.warn('TEST MODE: emails, WhatsApp and login codes are kept in the outbox, nothing is sent (Admin → Payment & email setup)');
     const server = app.listen(config.port, () => logger.info(`TripPartner on http://localhost:${config.port}  (dashboard: /admin)  MySQL: ${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database}`));
     const shutdown = () => { logger.info('shutting down'); server.close(() => close().finally(() => process.exit(0))); setTimeout(() => process.exit(1), 10e3).unref(); };
     process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);

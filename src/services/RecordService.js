@@ -1,7 +1,7 @@
 /* Dashboard CRUD for operational collections (/api/:col) with per-collection business rules. */
 const PSEO = require('../../admin/pseo-shared.js');
 const { repos } = require('../repositories/RecordRepository');
-const { COLS, can } = require('./policy');
+const { COLS, ROLES, can, pkgScope, inScope } = require('./policy');
 const { S, now, isDate } = require('../utils/common');
 const { badRequest, forbidden, notFound } = require('../utils/errors');
 const Activity = require('./ActivityService');
@@ -28,6 +28,9 @@ function normDeparture(b) {
   if ('status' in x && !DEP_STATUS.includes(x.status)) x.status = x.status === 'Sold out' ? 'Closed' : 'Open';
   if ('partner' in x && !PARTNER_MODES.includes(x.partner)) x.partner = 'inherit';
   if ('seats' in x && !(+x.seats >= 0)) throw badRequest('Seats must be 0 or more.');
+  if ('pickup' in x) x.pickup = S(x.pickup, 300);
+  if ('packing' in x) x.packing = String(x.packing || '').slice(0, 1500);
+  delete x.attendance; /* only through Rooms & check-in */
   return x;
 }
 
@@ -64,13 +67,24 @@ function guard(staff, col, op) {
   if (!can(staff, col, op)) throw forbidden();
 }
 const touched = col => { if (SITE_COLLECTIONS.has(col)) changed(col); };
+/* Trip Manager: only bookings / departures of their packages */
+const SCOPED = new Set(['bookings', 'departures']);
+const scopeCheck = (staff, col, rec) => { if (rec && SCOPED.has(col) && !inScope(staff, rec.pkg)) throw forbidden('This trip is not assigned to you.'); };
+/* staff fields: role must be known; package assignment (Trip Manager) and ID-document access (Trip Captain) */
+function normStaff(b) {
+  if ('role' in b && !ROLES.includes(b.role)) throw badRequest('Unknown role.');
+  if ('pkgs' in b) b.pkgs = (Array.isArray(b.pkgs) ? b.pkgs : String(b.pkgs || '').split(',')).map(x => S(x, 80)).filter(Boolean).slice(0, 200);
+  if ('seeIds' in b) b.seeIds = !!b.seeIds;
+  return b;
+}
 
 const RecordService = {
   normRedirect,
 
   async list(staff, col, { limit } = {}) {
     guard(staff, col, 'r');
-    const rows = await repos[col].list({ limit: col === 'activity' ? (+limit || 300) : col === 'notifications' ? (+limit || 500) : undefined });
+    let rows = await repos[col].list({ limit: col === 'activity' ? (+limit || 300) : col === 'notifications' ? (+limit || 500) : undefined });
+    const sc = SCOPED.has(col) && pkgScope(staff); if (sc) rows = rows.filter(r => sc.has(r.pkg));
     if (col === 'departures') return Departures.withSeats(rows);
     return rows.map(r => out(col, r));
   },
@@ -78,6 +92,7 @@ const RecordService = {
   async get(staff, col, id) {
     guard(staff, col, 'r');
     const d = await repos[col].get(id); if (!d) throw notFound();
+    scopeCheck(staff, col, d);
     if (col === 'departures') return (await Departures.withSeats([d]))[0];
     return out(col, d);
   },
@@ -91,7 +106,10 @@ const RecordService = {
       b.email = b.email.toLowerCase();
       if (await repos.staff.findBy('email', b.email)) throw badRequest('A staff member with this email exists.');
       b.pass = AuthService.hashPw(b.password); delete b.password; b.active = true;
+      normStaff(b);
     }
+    if (col === 'bookings' || col === 'departures') scopeCheck(staff, col, b);
+    if (col === 'bookings' && b.dep && pkgScope(staff)) scopeCheck(staff, 'departures', await repos.departures.get(b.dep));
     if (col === 'coupons') { b.code = S(b.code, 30).toUpperCase(); if (!b.code) throw badRequest('Code is required.'); if (await repos.coupons.findBy('code', b.code)) throw badRequest('A coupon with this code already exists.'); }
     if (col === 'redirects') { normRedirect(b); if (await repos.redirects.findBy('from', b.from)) throw badRequest('A redirect from this URL already exists.'); }
     if (col === 'seo_pages') { b.path = PSEO.normPath(b.path); b.id = PSEO.pid(b.path); if (await repos.seo_pages.exists(b.id)) throw badRequest('This page already has an override — edit it instead.'); }
@@ -119,7 +137,9 @@ const RecordService = {
       if (b.password) { if (String(b.password).length < 8) throw badRequest('Password must be 8+ characters.'); b.pass = AuthService.hashPw(b.password); delete b.password; } else delete b.pass;
       if (id === staff.id && (b.active === false || (b.role && b.role !== 'admin'))) throw badRequest('You cannot disable or demote your own account.');
       if (b.email) { b.email = String(b.email).toLowerCase(); const other = await repos.staff.findBy('email', b.email); if (other && other.id !== id) throw badRequest('A staff member with this email exists.'); }
+      normStaff(b);
     }
+    if (SCOPED.has(col) && pkgScope(staff)) { const cur = await repos[col].get(id); if (!cur) throw notFound(); scopeCheck(staff, col, cur); if ('pkg' in b) scopeCheck(staff, col, b); }
     if (col === 'customers') b = { ...('active' in b ? { active: !!b.active } : {}), ...('name' in b ? { name: S(b.name, 80) } : {}) }; /* the verified number / email never changes */
     if (col === 'coupons' && b.code != null) { b.code = S(b.code, 30).toUpperCase(); const other = await repos.coupons.findBy('code', b.code); if (other && other.id !== id) throw badRequest('A coupon with this code already exists.'); }
     if (col === 'redirects' && (b.from != null || b.to != null)) {
@@ -158,6 +178,7 @@ const RecordService = {
       if (d.cancelled && !before.cancelled) { await Notify.send('booking_cancelled', d, { email: d.email, phone: d.phone }); await require('./TripPartnerService').onBookingCancelled(d).catch(e => require('../utils/logger').warn('partner pool on cancel', { error: e.message })); }
       else if (!d.cancelled && +d.status !== +before.status) await Notify.send('booking_stage', d, { email: d.email, phone: d.phone });
     }
+    if (col === 'departures' && ('seats' in b || 'booked' in b || 'status' in b)) await require('./WaitlistService').seatFreed(id).catch(e => require('../utils/logger').warn('waitlist on seats', { error: e.message }));
     await Activity.log(staff, 'updated', col, id, Object.keys(b).filter(k => k !== 'pass').join(', '));
     touched(col);
     return out(col, d);

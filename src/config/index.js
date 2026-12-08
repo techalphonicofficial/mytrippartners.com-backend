@@ -42,6 +42,9 @@ const config = Object.freeze({
   },
   /* WhatsApp Cloud API (Meta): needs both values, and WhatsApp turned on in the dashboard settings */
   whatsapp: { token: env.WHATSAPP_TOKEN || '', phoneId: env.WHATSAPP_PHONE_ID || '', api: (env.WHATSAPP_API || 'https://graph.facebook.com/v21.0').replace(/\/$/, '') },
+  /* Razorpay: used when both keys are set and PAYMENT_MODE is not "test". Otherwise payments run in test mode:
+     the website shows "Test payment — Success / Fail" instead of the Razorpay checkout and no money moves. */
+  razorpay: { keyId: env.RAZORPAY_KEY_ID || '', keySecret: env.RAZORPAY_KEY_SECRET || '', webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || '', api: (env.RAZORPAY_API || 'https://api.razorpay.com/v1').replace(/\/$/, '') },
   /* Next.js website (client/): told to refresh its cached content whenever content changes */
   next: { url: (env.NEXT_URL || '').replace(/\/$/, ''), revalidateSecret: env.REVALIDATE_SECRET || '' },
 });

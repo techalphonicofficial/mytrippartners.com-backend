@@ -8,15 +8,17 @@ const Activity = require('./ActivityService');
 const FileStorage = require('./FileStorage');
 const Departures = require('./DepartureService');
 const Notify = require('./NotifyService');
+const Rooms = require('../content/rooms');
 
 /* ---------- price (same rules as the website's price summary, lib/booking/calc.js) ---------- */
 const HOTEL_MULT = { std: 1, dlx: 1.25, prm: 1.6 };
 const r100 = v => Math.round(v / 100) * 100;
 /* departure booking: pp = per-person price of the chosen sharing type × adults.
    free-date booking: package price × hotel factor; children 70%; an odd adult pays a 40% single-room supplement. */
-function quote({ pp, price = 0, hotel = 'std', ad = 1, ch = 0, cpct = 0, settings }) {
+function quote({ pp, price = 0, hotel = 'std', ad = 1, ch = 0, cpct = 0, settings, roomsGross = 0 }) {
   let unit, gross;
-  if (pp) { unit = pp; gross = pp * ad; }
+  if (roomsGross) { unit = Math.round(roomsGross / ad); gross = roomsGross; } /* group room split: each room at its own price */
+  else if (pp) { unit = pp; gross = pp * ad; }
   else { unit = r100(price * (HOTEL_MULT[hotel] || 1)); gross = unit * ad + r100(unit * 0.7) * ch + (ad % 2 === 1 ? r100(unit * 0.4) : 0); }
   const disc = cpct ? Math.round(gross * cpct / 100) : 0, sub = gross - disc, gst = Math.round(sub * settings.gstPct / 100), total = sub + gst;
   return { unit, gross, disc, sub, gst, total, adv: Math.min(total, r100(total * settings.advancePct / 100)) };
@@ -54,7 +56,15 @@ const publicBooking = b => ({
   dep: b.dep || '', sharing: b.sharing || '', holdUntil: b.holdUntil || null, partnerWanted: !!b.partnerWanted,
   ad: b.ad, ch: b.ch, inf: b.inf, name: String(b.name || '').split(' ')[0], cancelled: !!b.cancelled,
   proofs: (b.proofs || []).map(p => ({ id: p.id, amount: p.amount, approved: p.approvedAmount, mode: p.mode, utr: mask(p.utr), paidAt: p.paidAt, at: p.at, status: p.status, reason: p.reason || '', receipt: p.receipt || '' })),
-  payments: (b.payments || []).map(p => ({ amount: p.amount, mode: p.mode, at: p.at, ref: mask(p.ref), receipt: p.receipt || '' })),
+  payments: (b.payments || []).map(p => ({ amount: p.amount, mode: p.mode, at: p.at, ref: mask(p.ref), receipt: p.receipt || '', online: String(p.ref || '').startsWith('pay_') })),
+  refunds: (b.refunds || []).map(r => ({ amount: r.amount, mode: r.mode, at: r.at, status: r.status })),
+  cancelReason: b.cancelled ? b.cancelReason || '' : '',
+  roomSplit: b.roomSplit || null,
+  /* check-in (OpsService): opens once the booking is fully paid */
+  checkin: b.checkin ? { at: b.checkin.at, mode: b.checkin.mode } : null,
+  checkinOpen: !b.cancelled && !!b.dep && +b.total > 0 && paidOf(b) >= +b.total,
+  /* after the trip (TripReviewService invites once the trip has ended): "Rate your trip" */
+  reviewOpen: !b.cancelled && !!b.reviewInvitedAt,
 });
 
 /* a UTR may be used once across all bookings (non-rejected proofs and recorded payments) — index lookups */
@@ -92,19 +102,22 @@ const BookingService = {
     const depId = S(b.dep, 32);
     let bk;
     if (depId) {
-      const sharing = SHARING_KEYS.includes(b.sharing) ? b.sharing : '';
+      let sharing = SHARING_KEYS.includes(b.sharing) ? b.sharing : '';
       if (+b.ch || +b.inf) throw badRequest('Group departures are for adults (18+). For a family trip with children, send us an enquiry.');
       const cp = await couponFor(b.coupon, null); /* date-limited coupons are checked against the departure below */
       bk = await transaction(async conn => {
         const { dep, pkg, state, settings } = await Departures.reserve(conn, depId, ad);
         if (dep.pkg !== S(b.pkg, 80)) throw badRequest('This departure belongs to another trip. Please reload the page.');
+        /* a group may split itself into rooms of different types (each priced on its own) */
+        const split = b.rooms && ad > 1 && !b.partnerWanted ? Rooms.roomSplit(b.rooms, ad, state.prices) : null;
+        if (split) sharing = Rooms.mainType(split);
         if (!sharing || !state.prices[sharing]) throw badRequest('Please choose one of the room-sharing options offered for this departure.');
         /* looking for a travel partner: one adult in double sharing, on a departure with Trip Partner on */
         if (b.partnerWanted && (!state.partner || ad !== 1 || sharing !== 'double')) throw badRequest(state.partner ? 'Trip Partner is for one traveller in double sharing.' : 'Trip Partner is not offered on this departure.');
         const c = cp.ok && (!cp.maxDays || withinDays(dep.date, cp.maxDays)) ? cp : null;
-        const q = quote({ pp: state.prices[sharing], ad, cpct: c ? c.pct : 0, settings });
+        const q = quote({ pp: state.prices[sharing], ad, cpct: c ? c.pct : 0, settings, roomsGross: split ? Rooms.splitGross(split, state.prices) : 0 });
         return repos.bookings.create({
-          ...base, pkg: dep.pkg, pkgTitle: pkg.title, dep: dep.id, date: dep.date, hotel: '', sharing, ad, ch: 0, inf: 0,
+          ...base, pkg: dep.pkg, pkgTitle: pkg.title, dep: dep.id, date: dep.date, hotel: '', sharing, ad, ch: 0, inf: 0, ...(split ? { roomSplit: split } : {}),
           coupon: c ? c.code : '', total: q.total, adv: q.adv, holdUntil: Date.now() + settings.holdMinutes * 60e3, partnerWanted: !!b.partnerWanted,
         }, ref, conn);
       });
@@ -120,7 +133,7 @@ const BookingService = {
     }
     await Activity.log(null, 'new booking request', 'bookings', bk.id, bk.pkgTitle + (bk.dep ? ` · ${bk.date} · ${bk.sharing}` : ''));
     await BookingService.notifyNew(bk);
-    return { ok: true, ref: bk.id, total: bk.total, adv: bk.adv, coupon: bk.coupon, holdUntil: bk.holdUntil || null };
+    return { ok: true, ref: bk.id, total: bk.total, adv: bk.adv, coupon: bk.coupon, holdUntil: bk.holdUntil || null, sharing: bk.sharing || '', roomSplit: bk.roomSplit || null };
   },
 
   async statusFor(ref, phone) {

@@ -24,7 +24,7 @@ module.exports = {
   /* never 401: the website asks on every page whether someone is logged in */
   async me(req, res) {
     noStore(res);
-    res.json({ customer: CustomerService.publicCustomer(req.customer), testMode: config.testMode });
+    res.json({ customer: CustomerService.publicCustomer(req.customer), testMode: require('../services/IntegrationService').testMode() });
   },
   updateMe: async (req, res) => { noStore(res); res.json({ customer: await CustomerService.updateProfile(req.customer, req.body || {}) }); },
   trips: async (req, res) => { noStore(res); res.json(await CustomerService.trips(req.customer)); },
@@ -44,4 +44,9 @@ module.exports = {
   partnerWatch: async (req, res) => res.json(await TP.watch(req.customer, (req.body || {}).dep, (req.body || {}).on !== false)),
   async partnerPhoto(req, res) { const f = await TP.photoFile(req.customer, req.params.id); res.set('Cache-Control', 'private, max-age=600'); res.sendFile(f); },
   partnerCounts: async (req, res) => { noStore(res); res.json(await TP.counts(req.query.pkg, req.customer)); },
+  partnerReport: async (req, res) => res.json(await TP.report(req.customer, req.body || {})),
+  /* after the trip */
+  reviewInfo: async (req, res) => { noStore(res); res.json(await require('../services/TripReviewService').info(req.customer, req.params.ref)); },
+  reviewSave: async (req, res) => res.json(await require('../services/TripReviewService').submit(req.customer, req.params.ref, req.body || {})),
+  waitlistJoin: async (req, res) => res.json(await require('../services/WaitlistService').join(req.customer, req.body || {})),
 };

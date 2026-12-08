@@ -5,7 +5,10 @@
    ===================================================================== */
 
 /* booking settings (Site settings → Bookings & seats); defaults when not set */
-const BOOKING_DEFAULTS = { advancePct: 20, holdMinutes: 60, bookCloseDays: 2, gstPct: 5 };
+/* balance timeline (days before the departure): pay link → reminders → due day (then auto-cancel);
+   pay-for-both fallback day: after it the partner is told to pay their own balance */
+const BOOKING_DEFAULTS = { advancePct: 20, holdMinutes: 60, bookCloseDays: 2, gstPct: 5, allowFull: true, advanceRefundable: false, cancelRules: [],
+  balanceLinkDays: 7, balanceDueDays: 2, autoCancel: true, reminderDays: 1, partnerFallbackDays: 4 };
 const bookingSettings = (site = {}) => {
   const n = (v, d, lo, hi) => { const x = Math.round(Number(v)); return Number.isFinite(x) && v !== '' && v != null ? Math.min(hi, Math.max(lo, x)) : d; };
   return {
@@ -13,6 +16,15 @@ const bookingSettings = (site = {}) => {
     holdMinutes: n(site.holdMinutes, BOOKING_DEFAULTS.holdMinutes, 5, 7 * 24 * 60),
     bookCloseDays: n(site.bookCloseDays, BOOKING_DEFAULTS.bookCloseDays, 0, 60),
     gstPct: n(site.gstPct, BOOKING_DEFAULTS.gstPct, 0, 28),
+    allowFull: site.allowFull == null ? BOOKING_DEFAULTS.allowFull : !!site.allowFull,
+    advanceRefundable: !!site.advanceRefundable,
+    /* refund % of the amount above the advance (all of it if the advance is refundable), by days before departure */
+    cancelRules: (Array.isArray(site.cancelRules) ? site.cancelRules : []).map(r => ({ days: n(r.days, 0, 0, 365), pct: n(r.pct, 0, 0, 100) })).sort((a, b) => b.days - a.days),
+    balanceLinkDays: n(site.balanceLinkDays, BOOKING_DEFAULTS.balanceLinkDays, 1, 90),
+    balanceDueDays: n(site.balanceDueDays, BOOKING_DEFAULTS.balanceDueDays, 0, 60),
+    autoCancel: site.autoCancel == null ? BOOKING_DEFAULTS.autoCancel : !!site.autoCancel,
+    reminderDays: n(site.reminderDays, BOOKING_DEFAULTS.reminderDays, 1, 14),
+    partnerFallbackDays: n(site.partnerFallbackDays, BOOKING_DEFAULTS.partnerFallbackDays, 0, 60),
   };
 };
 

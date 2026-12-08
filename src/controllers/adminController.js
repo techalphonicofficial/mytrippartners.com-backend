@@ -33,6 +33,11 @@ module.exports = {
     res.json(await BookingService.decideProof(req.staff, req.params.ref, req.params.pid, req.body || {}));
   },
   /* notifications outbox: channel status + counts, and Retry (admin / operations) */
+  async notifyPreview(req, res) {
+    if (!can(req.staff, 'notifications', 'r')) throw forbidden();
+    const html = await NotifyService.preview(req.params.id); if (!html) throw notFound('No email layout for this message.');
+    res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }); res.send(html);
+  },
   async notifyStatus(req, res) { if (!can(req.staff, 'notifications', 'r')) throw forbidden(); res.json(await NotifyService.status()); },
   async notifyRetry(req, res) {
     if (!['admin', 'ops'].includes(req.staff.role)) throw forbidden('Only admin or operations can resend messages.');
@@ -46,6 +51,13 @@ module.exports = {
   async tpRemove(req, res) { if (!can(req.staff, 'partners', 'w')) throw forbidden(); res.json(await TP.removeFromPool(req.staff, req.params.id, (req.body || {}).reason)); },
   async tpChat(req, res) { if (!can(req.staff, 'partners', 'r')) throw forbidden(); res.json(await TP.adminChat(req.staff, req.params.id)); },
   async tpIdDoc(req, res) { if (!['admin', 'ops'].includes(req.staff.role)) throw forbidden('Only admin or operations can view identity documents.'); privateFile(res, await TP.idDocument(req.staff, req.params.id)); },
+  async tpEndMatch(req, res) { if (!['admin', 'ops'].includes(req.staff.role)) throw forbidden('Only admin or operations can end a match.'); res.json(await TP.endMatch(req.staff, req.params.id, req.body || {})); },
+  async tpVerify(req, res) { if (!['admin', 'ops'].includes(req.staff.role)) throw forbidden('Only admin or operations can verify IDs.'); res.json(await TP.verifyProfile(req.staff, req.params.id, !!(req.body || {}).on)); },
+  async tpResolve(req, res) { if (!can(req.staff, 'partners', 'w')) throw forbidden(); res.json(await TP.resolveReport(req.staff, req.params.id, req.body || {})); },
+  /* sold-out waitlist (departures: read to see it, write to message / remove) */
+  async waitlist(req, res) { if (!can(req.staff, 'departures', 'r')) throw forbidden(); res.json(await require('../services/WaitlistService').list(req.params.dep)); },
+  async waitlistNotify(req, res) { if (!can(req.staff, 'departures', 'w')) throw forbidden(); res.json(await require('../services/WaitlistService').notify(req.staff, req.params.dep, !!(req.body || {}).again)); },
+  async waitlistRemove(req, res) { if (!can(req.staff, 'departures', 'w')) throw forbidden(); res.json(await require('../services/WaitlistService').remove(req.staff, req.params.id)); },
   async tpPhoto(req, res) { if (!can(req.staff, 'partners', 'r')) throw forbidden(); privateFile(res, await TP.staffPhoto(req.params.id)); },
   seoData: async (req, res) => res.json(await SeoService.data(req.staff)),
   seoPublish: async (req, res) => res.json(await SeoService.publish(req.staff)),

@@ -35,7 +35,9 @@ const COLLECTIONS = {
       F('names', 'traveller_names'), F('notes', 'customer_note'), F('pay', 'pay_option'), F('coupon', 'coupon'), F('total', 'total', 'int'), F('adv', 'advance', 'int'),
       F('status', 'stage', 'int', { def: 1 }), F('cancelled', 'cancelled', 'bool'), F('source', 'source', 'str', { opt: true }), F('quoteConfirmed', 'quote_confirmed', 'bool', { opt: true }),
       /* booked "looking for a travel partner" (solo, double sharing): joins the departure's partner pool once the advance is paid */
-      F('partnerWanted', 'partner_wanted', 'bool')],
+      F('partnerWanted', 'partner_wanted', 'bool'),
+      /* balance timeline (PaymentService.runTimeline): pay link sent, last reminder; why the system cancelled it */
+      F('balanceLinkAt', 'balance_link_at', 'str', { opt: true }), F('reminderAt', 'reminder_at', 'str', { opt: true }), F('cancelReason', 'cancel_reason', 'str', { opt: true })],
     derived: { phone_digits: d => digits(d.phone) },
     children: {
       addons: { table: 'booking_addons', fk: 'booking_id', scalar: F('addon', 'addon') },
@@ -45,6 +47,8 @@ const COLLECTIONS = {
         F('payer', 'payer'), F('app', 'app'), F('note', 'note'), F('file', 'file'), F('size', 'size', 'int'), F('type', 'file_type'), F('status', 'status', 'str', { def: 'Pending' }), F('at', 'submitted_at'),
         F('approvedAmount', 'approved_amount', 'int', { opt: true }), F('receipt', 'receipt', 'str', { opt: true }), F('by', 'decided_by', 'str', { opt: true }),
         F('decidedAt', 'decided_at', 'str', { opt: true }), F('reason', 'reason', 'str', { opt: true })] },
+      refunds: { table: 'booking_refunds', fk: 'booking_id', extra: true, fields: [F('at', 'refunded_at'), F('amount', 'amount', 'int'), F('mode', 'mode'), F('ref', 'reference'),
+        F('paymentRef', 'payment_ref'), F('status', 'status'), F('reason', 'reason'), F('by', 'by_name')] },
       staffNotes: notes('booking_notes'),
     },
   },
@@ -96,7 +100,13 @@ const COLLECTIONS = {
   tp_matches: {
     table: 'trip_partner_matches',
     fields: [F('dep', 'departure_id'), F('poolA', 'pool_a'), F('poolB', 'pool_b'), F('customerA', 'customer_a'), F('customerB', 'customer_b'), F('request', 'request_id'),
-      F('payMode', 'pay_mode', 'str', { def: 'each' }), F('payer', 'payer')],
+      F('payMode', 'pay_mode', 'str', { def: 'each' }), F('payer', 'payer'), F('fallbackAt', 'fallback_at', 'str', { opt: true })],
+  },
+  /* room allotment of a departure (OpsService): members = [{ b: booking id, i: traveller index }] */
+  rooms: {
+    table: 'rooms',
+    fields: [F('dep', 'departure_id'), F('type', 'room_type', 'str', { def: 'double' }), F('label', 'label'), F('members', 'members', 'json', { def: [] }),
+      F('status', 'status', 'str', { def: 'Approved' }), F('proposedBy', 'proposed_by'), F('note', 'note')],
   },
   /* website customers (OTP login): the verified mobile number or email is the identity */
   customers: {

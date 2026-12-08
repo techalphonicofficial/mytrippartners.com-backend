@@ -60,7 +60,7 @@ const CustomerService = {
     /* only codes that actually went out (or were captured in test mode) can be used */
     await pool.query('UPDATE customer_otps SET used=1 WHERE target=? AND used=0', [id.target]);
     await pool.query('INSERT INTO customer_otps (target,code_hash,expires_at,ip,created_at) VALUES (?,?,?,?,?)', [id.target, hash(id.target, code), t + CODE_MS, S(ip, 45), t]);
-    return { ok: true, type: id.type, to: mask(id), resendIn: RESEND_MS / 1000, newUser: !c, ...(config.testMode ? { test: true, code } : {}) };
+    return { ok: true, type: id.type, to: mask(id), resendIn: RESEND_MS / 1000, newUser: !c, ...(require('./IntegrationService').testMode() ? { test: true, code } : {}) };
   },
 
   async verify(raw, code, name) {

@@ -12,6 +12,13 @@
      disclaimer ticked. Accepting makes a final match; every other pending request of both travellers expires.
    - Chat opens after the match; messages come only from the list in settings. Contact details are never shared.
    - Every partner action is written to the activity log (area "trip_partner") and notifies the people concerned.
+   - Safety: a traveller can report another (staff see it under Reports) and block them — the two then never see each
+     other and cannot send requests. Staff can end a match (both go back to the pool, blocked from each other) and
+     mark a profile "ID verified" after checking the ID document.
+   - Pay for both: money one partner paid into the other's booking belongs to the payer — if the other cancels, the
+     refundable part goes back to the payer (staff note on the booking + email to the payer).
+   - Hourly: requests past the cut-off expire; one reminder for a request waiting 24 h; travellers still open when
+     requests close are told once that they travel as booked.
    ===================================================================== */
 const { transaction, getPool } = require('../db/pool');
 const { repos } = require('../repositories/RecordRepository');
@@ -49,11 +56,40 @@ async function notifyCustomer(id, kind, data) {
 const publicProfile = p => p && ({
   id: p.id, firstName: p.firstName, age: p.age, gender: p.gender, city: p.city, bio: p.bio, languages: p.languages || [], food: p.food, smoking: p.smoking, drinking: p.drinking,
   styles: p.styles || [], prefGender: p.prefGender, prefAgeMin: p.prefAgeMin, prefAgeMax: p.prefAgeMax, photo: p.photo ? `/api/public/me/partner/photo/${p.id}` : '',
+  verified: !!p.verified,
 });
 /* the owner's own profile (no file names) */
 const ownProfile = p => p && ({ ...publicProfile(p), fullName: p.fullName, idType: p.idType, idLast4: p.idLast4, hasId: !!p.idFile, emergencyName: p.emergencyName, emergencyPhone: p.emergencyPhone, status: p.status, rejectReason: p.rejectReason, consentAt: p.consentAt });
 
 async function profileOf(customerId, conn) { return customerId ? repos.partner_profiles.findBy('customer', customerId, conn) : null; }
+
+/* customers this one blocked or was blocked by (the two never see each other) */
+async function blockedWith(customerId, conn = getPool()) {
+  if (!customerId) return new Set();
+  const [rows] = await conn.query('SELECT customer_id, blocked_id FROM partner_blocks WHERE customer_id=? OR blocked_id=?', [customerId, customerId]);
+  return new Set(rows.map(r => (r.customer_id === customerId ? r.blocked_id : r.customer_id)));
+}
+/* average rating from past partners, by profile id → { id: { avg, n } } */
+async function ratingsOf(profileIds) {
+  const ids = [...new Set(profileIds.filter(Boolean))]; if (!ids.length) return {};
+  const [rows] = await getPool().query('SELECT pr.id, AVG(r.rating) AS a, COUNT(*) AS n FROM partner_ratings r JOIN partner_profiles pr ON pr.customer_id = r.to_customer WHERE pr.id IN (?) GROUP BY pr.id', [ids]);
+  return Object.fromEntries(rows.map(r => [r.id, { avg: Math.round(Number(r.a) * 10) / 10, n: Number(r.n) }]));
+}
+async function addRatings(out) {
+  const people = [...out.members, ...out.sent.map(r => r.person), ...out.received.map(r => r.person), out.match && out.match.person].filter(Boolean);
+  const map = await ratingsOf(people.map(p => p.id));
+  people.forEach(p => { if (map[p.id]) p.rating = map[p.id]; });
+}
+/* money other bookings paid into this one (pay for both) → [{ booking, amount }] */
+async function paidByOthers(b, conn = getPool()) {
+  const orders = [...new Set((b.payments || []).map(p => p.order).filter(Boolean))];
+  if (!orders.length) return [];
+  const [rows] = await conn.query('SELECT id, booking_id FROM payment_orders WHERE id IN (?)', [orders]);
+  const by = new Map(rows.map(r => [r.id, r.booking_id])), sum = {};
+  for (const p of b.payments || []) { const o = by.get(p.order); if (o && o !== b.id) sum[o] = (sum[o] || 0) + (+p.amount || 0); }
+  return Object.entries(sum).map(([booking, amount]) => ({ booking, amount }));
+}
+const addNote = async (id, text, by = 'System') => { const cur = await repos.bookings.get(id); if (cur) await repos.bookings.update(id, { staffNotes: [...(cur.staffNotes || []), { at: now(), by, text }] }); };
 async function depInfo(depId, conn) {
   const d = await repos.departures.get(depId, conn); if (!d) return null;
   const pkg = await Departures.packageInfo(d.pkg, conn);
@@ -82,6 +118,11 @@ async function myPool(c, poolId, conn, lock) {
   const p = await repos.partner_pool.get(poolId, conn, { lock });
   if (!p || p.customer !== c.id) throw notFound('Not found.');
   return p;
+}
+/* one chat row for the website: { id, me, text, at, key, ask?: question id, re?: { id, text } } */
+function chatRow(x, c, messages) {
+  const it = P.chatItem(messages, x.msg_key);
+  return { id: Number(x.id), me: x.from_customer === c.id, text: x.text, at: dbToIso(x.created_at), key: x.msg_key || '', ...(it && it.ask ? { ask: it.ask.id } : {}), ...(it && it.re ? { re: { id: it.re.id, text: it.re.text } } : {}) };
 }
 async function poolOfBooking(bookingId, conn) { return repos.partner_pool.findBy('booking', bookingId, conn); }
 
@@ -144,7 +185,7 @@ const TripPartnerService = {
     const el = eligibility(b, info), prof = await profileOf(c.id), pool = await poolOfBooking(b.id);
     const out = {
       booking: { ref: b.id, pkg: b.pkg, pkgTitle: b.pkgTitle, date: b.date, end: info ? info.d.end : '', sharing: b.sharing, ad: b.ad, total: b.total, adv: b.adv, paid: paidOf(b), balance: balanceOf(b), cancelled: !!b.cancelled, partnerWanted: !!b.partnerWanted },
-      eligible: el, advancePaid: advancePaid(b), profile: ownProfile(prof), choices: P.CHOICES,
+      eligible: el, advancePaid: advancePaid(b), profile: ownProfile(prof), choices: P.CHOICES, reportReasons: P.REPORT_REASONS,
       settings: { approval: s.profileApproval, maxPending: s.maxPending, cutoff: info ? P.requestCutoff(info.d, s) : '', requestsOpen: info ? P.requestsOpen(info.d, s) : false, dateShift: s.dateShift },
       pool: pool ? { id: pool.id, status: pool.status, since: pool.created } : null,
       members: [], sent: [], received: [], match: null, otherDates: [],
@@ -170,22 +211,28 @@ const TripPartnerService = {
       const [[m]] = await getPool().query('SELECT id FROM trip_partner_matches WHERE pool_a=? OR pool_b=?', [pool.id, pool.id]);
       if (m) {
         const mt = await repos.tp_matches.get(m.id), otherPool = mt.poolA === pool.id ? mt.poolB : mt.poolA, other = await loadPool(otherPool);
-        const [chat] = await getPool().query('SELECT id, from_customer, text, created_at FROM partner_chat WHERE match_id=? ORDER BY id LIMIT 500', [mt.id]);
+        const [chat] = await getPool().query('SELECT id, from_customer, msg_key, text, created_at FROM partner_chat WHERE match_id=? ORDER BY id LIMIT 500', [mt.id]);
         out.match = {
           id: mt.id, since: mt.created, person: publicProfile(other.profile), payMode: mt.payMode, payer: !mt.payer ? '' : mt.payer === c.id ? 'me' : 'partner',
-          chat: chat.map(x => ({ id: Number(x.id), me: x.from_customer === c.id, text: x.text, at: dbToIso(x.created_at) })), messages: s.messages,
+          chat: chat.map(x => chatRow(x, c, s.messages)), messages: s.messages,
         };
       }
+      await addRatings(out);
       return out;
     }
 
     /* open: the other visible members, with the state of any request between us */
-    const members = (await openMembers(b.dep)).filter(x => x.pool.id !== pool.id && x.pool.customer !== c.id); /* never yourself, even from another booking */
+    const blocked = await blockedWith(c.id);
+    const members = (await openMembers(b.dep)).filter(x => x.pool.id !== pool.id && x.pool.customer !== c.id && !blocked.has(x.pool.customer)); /* never yourself (even from another booking), never someone blocked */
     out.members = members.map(x => {
       const sent = out.sent.find(q => q.pool === x.pool.id && q.status === 'Pending'), got = out.received.find(q => q.pool === x.pool.id && q.status === 'Pending');
       return { pool: x.pool.id, ...publicProfile(x.profile), compatible: P.compatible(prof, x.profile), request: sent ? { id: sent.id, dir: 'sent' } : got ? { id: got.id, dir: 'received' } : null };
     });
+    /* the date at a glance: pairs already made, so a lone traveller knows why nobody is listed */
+    const [[st]] = await getPool().query("SELECT SUM(status='Matched') AS matched FROM partner_pool WHERE departure_id=?", [b.dep]);
+    out.date = { matchedPairs: Math.floor(Number(st && st.matched || 0) / 2), open: out.members.length };
     if (s.dateShift) out.otherDates = await this.shiftOptions(b, info, c);
+    await addRatings(out);
     return out;
   },
 
@@ -228,6 +275,7 @@ const TripPartnerService = {
     const rec = { ...p, status, rejectReason: status === 'Pending' || status === 'Approved' ? '' : (cur && cur.rejectReason) || '', consentAt: (cur && cur.consentAt) || now() };
     if (!x.photo && cur) rec.photo = cur.photo;
     if (!x.idFile && cur) rec.idFile = cur.idFile;
+    if (x.idFile && cur && cur.verified) Object.assign(rec, { verified: false, verifiedAt: '', verifiedBy: '' }); /* a new ID is checked again */
     const saved = cur ? await repos.partner_profiles.update(cur.id, rec) : await repos.partner_profiles.create(rec, id);
     if (cur) { if (x.photo && cur.photo) FileStorage.remove('partners', id, cur.photo); if (x.idFile && cur.idFile) FileStorage.remove('partners', id, cur.idFile); }
     await log(c, cur ? 'updated partner profile' : 'created partner profile', saved.id, `${saved.firstName}, ${saved.age}, ${saved.gender}, ${saved.city} · ${saved.status}`);
@@ -292,6 +340,8 @@ const TripPartnerService = {
       if (!to || to.dep !== mine.dep || to.status !== 'Open' || to.id === mine.id || to.customer === c.id) throw conflict('This traveller is not available any more.');
       const them = await profileOf(to.customer, conn);
       if (!them || them.status !== 'Approved') throw conflict('This traveller is not available any more.');
+      const [[bl]] = await conn.query('SELECT 1 AS x FROM partner_blocks WHERE (customer_id=? AND blocked_id=?) OR (customer_id=? AND blocked_id=?) LIMIT 1', [c.id, to.customer, to.customer, c.id]);
+      if (bl) throw conflict('This traveller is not available any more.');
       const [dup] = await conn.query("SELECT from_pool FROM trip_partner_requests WHERE status='Pending' AND ((from_pool=? AND to_pool=?) OR (from_pool=? AND to_pool=?)) LIMIT 1", [mine.id, to.id, to.id, mine.id]);
       if (dup.length) throw conflict(dup[0].from_pool === mine.id ? 'You have already sent this traveller a request.' : 'This traveller has already sent you a request — open it under “Requests for you” to accept.');
       if (s.maxPending) {
@@ -343,7 +393,7 @@ const TripPartnerService = {
       await repos.partner_pool.update(from.id, { status: 'Matched' }, conn);
       await repos.partner_pool.update(to.id, { status: 'Matched' }, conn);
       const m = await repos.tp_matches.create({ dep: q.dep, poolA: from.id, poolB: to.id, customerA: q.fromCustomer, customerB: q.toCustomer, request: q.id, payMode: q.payMode, payer: q.payMode === 'both' ? q.fromCustomer : '' }, 'PM' + uid(), conn);
-      const expired = await expireRequestsOf(conn, [from.id, to.id], 'One of you found a partner.', { except: q.id });
+      const expired = await expireRequestsOf(conn, [from.id, to.id], 'Matched with another traveller.', { except: q.id });
       return { q, m, expired, from, to };
     });
     const [pf, pt] = await Promise.all([profileOf(res.q.fromCustomer), profileOf(res.q.toCustomer)]);
@@ -365,16 +415,31 @@ const TripPartnerService = {
     if (!c) throw unauthorized('Please log in.');
     const m = await repos.tp_matches.get(matchId);
     if (!m || (m.customerA !== c.id && m.customerB !== c.id)) throw notFound('Chat not found.');
-    const s = await settings(), msg = s.messages.find(x => x.id === msgId);
+    const s = await settings(), msg = P.chatItem(s.messages, S(msgId, 24));
     if (!msg) throw badRequest('Pick one of the messages from the list.');
+    const q = msg.re || msg.ask;
+    if (q) {
+      /* the latest time each of us sent this question, and the latest answer to it */
+      const [rows] = await getPool().query("SELECT id, from_customer, msg_key FROM partner_chat WHERE match_id=? AND (msg_key=? OR msg_key LIKE ?) ORDER BY id DESC LIMIT 50", [m.id, q.id, q.id + '.%']);
+      const lastAsk = who => rows.find(r => r.msg_key === q.id && (who === 'me' ? r.from_customer === c.id : r.from_customer !== c.id));
+      const answeredAfter = (ask, by) => ask && rows.some(r => r.msg_key.startsWith(q.id + '.') && Number(r.id) > Number(ask.id) && (by === 'me' ? r.from_customer === c.id : r.from_customer !== c.id));
+      if (msg.re) {
+        const theirs = lastAsk('partner');
+        if (!theirs) throw badRequest('You can only answer a question your partner asked.');
+        if (answeredAfter(theirs, 'me')) throw badRequest('You already answered this question.');
+      } else {
+        const mine = lastAsk('me');
+        if (mine && !answeredAfter(mine, 'partner')) throw badRequest('You already asked this — wait for the answer.');
+      }
+    }
     const [[last]] = await getPool().query('SELECT COUNT(*) AS n FROM partner_chat WHERE match_id=? AND from_customer=? AND created_at > ?', [m.id, c.id, isoToDb(new Date(Date.now() - 60e3).toISOString())]);
     if (last.n >= 6) throw badRequest('Slow down a little — try again in a minute.');
-    await getPool().query('INSERT INTO partner_chat (match_id, from_customer, msg_key, text, created_at) VALUES (?,?,?,?,?)', [m.id, c.id, msg.id, msg.text, isoToDb()]);
+    await getPool().query('INSERT INTO partner_chat (match_id, from_customer, msg_key, text, created_at) VALUES (?,?,?,?,?)', [m.id, c.id, S(msgId, 20), msg.text, isoToDb()]);
     const to = m.customerA === c.id ? m.customerB : m.customerA, me = await profileOf(c.id);
     const toPool = await repos.partner_pool.get(m.customerA === c.id ? m.poolB : m.poolA);
     await log(c, 'sent chat message', m.id, msg.text.slice(0, 80));
     /* one email per burst of messages (batched for 10 minutes) */
-    await notifyCustomer(to, 'partner_chat', { ref: m.id, name: me ? me.firstName : 'Your partner', text: msg.text, link: pagePath(toPool ? toPool.booking : ''), batchKey: `chat:${m.id}:${to}` });
+    await notifyCustomer(to, 'partner_chat', { ref: m.id, name: me ? me.firstName : 'Your partner', text: msg.text, re: msg.re ? msg.re.text : '', ask: !!msg.ask, link: pagePath(toPool ? toPool.booking : ''), batchKey: `chat:${m.id}:${to}` });
     return { ok: true };
   },
 
@@ -382,8 +447,9 @@ const TripPartnerService = {
     if (!c) throw unauthorized('Please log in.');
     const m = await repos.tp_matches.get(matchId);
     if (!m || (m.customerA !== c.id && m.customerB !== c.id)) throw notFound('Chat not found.');
-    const [rows] = await getPool().query('SELECT id, from_customer, text, created_at FROM partner_chat WHERE match_id=? AND id>? ORDER BY id LIMIT 200', [m.id, N(after)]);
-    return rows.map(x => ({ id: Number(x.id), me: x.from_customer === c.id, text: x.text, at: dbToIso(x.created_at) }));
+    const [rows] = await getPool().query('SELECT id, from_customer, msg_key, text, created_at FROM partner_chat WHERE match_id=? AND id>? ORDER BY id LIMIT 200', [m.id, N(after)]);
+    const s = await settings();
+    return rows.map(x => chatRow(x, c, s.messages));
   },
 
   /* ---------- counts before booking ---------- */
@@ -419,6 +485,7 @@ const TripPartnerService = {
     return { ok: true, watching: on };
   },
   async notifyWatchers(depId, exceptCustomer) {
+    await this.notifyOpenMembers(depId, exceptCustomer);
     const [w] = await getPool().query('SELECT id, customer_id FROM partner_watch WHERE departure_id=? AND notified_at IS NULL', [depId]);
     if (!w.length) return;
     const d = await repos.departures.get(depId);
@@ -428,10 +495,63 @@ const TripPartnerService = {
       await notifyCustomer(r.customer_id, 'partner_pool_open', { ref: depId, trip: d ? d.pkgTitle : '', date: d ? d.date : '', link: `/book/${d ? d.pkg : ''}/?d=${depId}` });
     }
   },
+  /* someone new is open on this date → tell the travellers already waiting there (still without a partner) */
+  async notifyOpenMembers(depId, newCustomer) {
+    const [rows] = await getPool().query("SELECT DISTINCT pl.customer_id, pl.booking_id FROM partner_pool pl JOIN bookings b ON b.id = pl.booking_id WHERE pl.departure_id=? AND pl.status='Open' AND b.cancelled=0 AND pl.customer_id<>?", [depId, newCustomer || '']);
+    if (!rows.length) return;
+    const d = await repos.departures.get(depId);
+    for (const r of rows) await notifyCustomer(r.customer_id, 'partner_new_member', { ref: r.booking_id, trip: d ? d.pkgTitle : '', date: d ? d.date : '', link: `/my-trips/partner/${r.booking_id}/` });
+  },
   /* a profile just became visible: its open pool entries now count → tell the watchers of those departures */
   async poolBecameVisible(customerId) {
     const [rows] = await getPool().query("SELECT DISTINCT departure_id FROM partner_pool WHERE customer_id=? AND status='Open'", [customerId]);
     for (const r of rows) await this.notifyWatchers(r.departure_id, customerId);
+  },
+
+  /* ---------- report / block ---------- */
+  /* x: { pool } (a traveller on my date / a request) or { match } (my partner); reason (key of REPORT_REASONS), note,
+     block (pool only: hide each other, pending requests between us expire), endAsk (match only: ask staff to end it) */
+  async report(c, x) {
+    if (!c) throw unauthorized('Please log in.');
+    const reason = P.REPORT_REASONS[x.reason] ? x.reason : '', note = S(x.note, 600);
+    let about, dep, match = '';
+    if (x.match) {
+      const m = await repos.tp_matches.get(S(x.match, 32));
+      if (!m || (m.customerA !== c.id && m.customerB !== c.id)) throw notFound('Match not found.');
+      about = m.customerA === c.id ? m.customerB : m.customerA; dep = m.dep; match = m.id;
+    } else {
+      const pl = await repos.partner_pool.get(S(x.pool, 32));
+      if (!pl || pl.customer === c.id) throw notFound('Traveller not found.');
+      const [[mine]] = await getPool().query('SELECT 1 AS x FROM partner_pool WHERE customer_id=? AND departure_id=? LIMIT 1', [c.id, pl.dep]);
+      if (!mine) throw notFound('Traveller not found.');
+      about = pl.customer; dep = pl.dep;
+    }
+    const block = !!x.block && !match, endAsk = !!x.endAsk && !!match;
+    if (!reason && !block) throw badRequest('Choose what happened.');
+    if (reason === 'other' && !note) throw badRequest('Tell us briefly what happened.');
+    const [[{ n }]] = await getPool().query('SELECT COUNT(*) AS n FROM partner_reports WHERE from_customer=? AND created_at > ?', [c.id, isoToDb(new Date(Date.now() - 864e5).toISOString())]);
+    if (reason && n >= 5) throw badRequest('You have sent several reports today. Our team is looking into them — please call us if it is urgent.');
+    let expired = [];
+    if (block) {
+      await getPool().query('INSERT IGNORE INTO partner_blocks (customer_id, blocked_id, created_at) VALUES (?,?,?)', [c.id, about, isoToDb()]);
+      expired = await transaction(async conn => {
+        const [rows] = await conn.query("SELECT id FROM trip_partner_requests WHERE status='Pending' AND ((from_customer=? AND to_customer=?) OR (from_customer=? AND to_customer=?))", [c.id, about, about, c.id]);
+        const out = []; for (const r of rows) out.push(await repos.tp_requests.update(r.id, { status: 'Expired', reason: 'Not available any more.', decidedAt: now() }, conn));
+        return out;
+      });
+    }
+    const [me, them, d] = await Promise.all([profileOf(c.id), profileOf(about), repos.departures.get(dep)]);
+    const meName = me ? me.firstName : who(c).name, themName = them ? them.firstName : 'a traveller';
+    let id = '';
+    if (reason) {
+      id = 'RP' + uid();
+      await getPool().query('INSERT INTO partner_reports (id, departure_id, match_id, from_customer, about_customer, reason, note, blocked, status, extra, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        [id, dep, match, c.id, about, reason, note, block ? 1 : 0, 'Open', JSON.stringify({ endAsk }), isoToDb(), isoToDb()]);
+      await Notify.send('partner_report_staff', { from: meName, about: themName, reasonLabel: P.REPORT_REASONS[reason], note, block, endAsk, match: !!match, trip: d ? d.pkgTitle : '', date: d ? d.date : '' }, { ref: id });
+    }
+    await log(c, reason ? `reported a traveller${block ? ' and blocked them' : ''}` : 'blocked a traveller', id || dep, `${meName} → ${themName}${reason ? ' · ' + P.REPORT_REASONS[reason] : ''}${endAsk ? ' · asks to end the match' : ''}`);
+    for (const q of expired) await notifyCustomer(about, 'partner_expired', { reason: 'The traveller is not available any more.', ref: q.id });
+    return { ok: true, report: id, blocked: block };
   },
 
   /* ---------- date shift (admin switch) ---------- */
@@ -492,6 +612,8 @@ const TripPartnerService = {
 
   /* a cancelled booking leaves the pool; a matched partner goes back to the pool and is told */
   async onBookingCancelled(b) {
+    await require('./WaitlistService').seatFreed(b.dep).catch(e => require('../utils/logger').warn('waitlist on cancel', { error: e.message }));
+    await this.paidForCancelled(b).catch(e => require('../utils/logger').warn('pay-for-both on cancel', { error: e.message }));
     const pool = await poolOfBooking(b.id); if (!pool || !['Open', 'Matched'].includes(pool.status)) return;
     const res = await transaction(async conn => {
       await repos.partner_pool.update(pool.id, { status: 'Removed', note: 'Booking cancelled' }, conn);
@@ -512,6 +634,20 @@ const TripPartnerService = {
     if (res.partner) await notifyCustomer(res.partner.customer, 'partner_cancelled', { ref: res.partner.booking, link: pagePath(res.partner.booking) });
   },
 
+  /* a cancelled booking that a partner paid into (pay for both): the refundable part of that money goes to the payer */
+  async paidForCancelled(b) {
+    const by = await paidByOthers(b); if (!by.length) return;
+    const prof = b.customer ? await profileOf(b.customer) : null, pool = await poolOfBooking(b.id), p2 = !prof && pool ? await profileOf(pool.customer) : prof;
+    const name = (p2 && p2.firstName) || String(b.name || '').split(' ')[0] || 'Your partner';
+    for (const x of by) {
+      const payer = await repos.bookings.get(x.booking);
+      await addNote(b.id, `⚠ Trip Partner pay for both: ${inr(x.amount)} of this booking was paid by ${x.booking}${payer ? ` (${payer.name})` : ''}. Any refund of that amount goes to the payer, not to this traveller.`);
+      if (payer) await addNote(payer.id, `Partner booking ${b.id} (${name}) was cancelled. This traveller had paid ${inr(x.amount)} into it (pay for both) — refund the refundable part of it to this traveller.`);
+      await log({ name: 'System', role: 'system' }, 'pay-for-both partner cancelled', b.id, `${inr(x.amount)} paid by ${x.booking} — refund goes to the payer`);
+      if (payer && !payer.cancelled) await Notify.send('partner_paid_refund', { b: payer, name, ref: b.id, amount: x.amount, link: '/my-trips/' }, { email: payer.email, phone: payer.phone, ref: payer.id });
+    }
+  },
+
   /* hourly: pending requests past the cut-off expire */
   async expireDue() {
     const s = await settings();
@@ -527,6 +663,28 @@ const TripPartnerService = {
       if (expired.length) await log({ name: 'System', role: 'system' }, 'partner requests expired (cut-off)', r.departure_id, `${expired.length} request(s)`);
       await tellExpired(expired, 'Partner requests for this departure have closed.');
     }
+    const deps = new Map(), depOf = async id => { if (!deps.has(id)) deps.set(id, await repos.departures.get(id)); return deps.get(id); };
+    const out = { none: 0, reminders: 0 };
+    /* still open when requests closed → told once that the trip is confirmed as booked */
+    const [open] = await getPool().query("SELECT pl.id FROM partner_pool pl JOIN bookings b ON b.id = pl.booking_id WHERE pl.status='Open' AND b.cancelled=0 AND b.departure_date >= ?", [R.todayIST()]);
+    for (const { id } of open) {
+      const pl = await repos.partner_pool.get(id); if (!pl || pl.noneAt) continue;
+      const d = await depOf(pl.dep); if (!d || P.requestsOpen(d, s)) continue;
+      await repos.partner_pool.update(pl.id, { noneAt: now() });
+      await notifyCustomer(pl.customer, 'partner_none', { ref: pl.booking, trip: d.pkgTitle, date: d.date, link: '/my-trips/' });
+      out.none++;
+    }
+    /* a request waiting 24 hours → one reminder to the traveller who has to answer */
+    const [old] = await getPool().query("SELECT id FROM trip_partner_requests WHERE status='Pending' AND created_at < ?", [isoToDb(new Date(Date.now() - 864e5).toISOString())]);
+    for (const { id } of old) {
+      const q = await repos.tp_requests.get(id); if (!q || q.remindedAt) continue;
+      const d = await depOf(q.dep); if (!d || !P.requestsOpen(d, s)) continue;
+      const [from, toPool] = await Promise.all([profileOf(q.fromCustomer), repos.partner_pool.get(q.toPool)]);
+      await repos.tp_requests.update(q.id, { remindedAt: now() });
+      await notifyCustomer(q.toCustomer, 'partner_request_reminder', { ref: q.id, from: from ? from.firstName : 'A traveller', trip: d.pkgTitle, date: d.date, cutoff: P.requestCutoff(d, s), link: pagePath(toPool ? toPool.booking : '') });
+      out.reminders++;
+    }
+    return out;
   },
 
   /* ================= staff ================= */
@@ -553,7 +711,14 @@ const TripPartnerService = {
       FROM trip_partner_matches m LEFT JOIN partner_profiles pa ON pa.customer_id = m.customer_a LEFT JOIN partner_profiles pb ON pb.customer_id = m.customer_b
         LEFT JOIN partner_pool a ON a.id = m.pool_a LEFT JOIN partner_pool b ON b.id = m.pool_b LEFT JOIN departures d ON d.id = m.departure_id
       ORDER BY m.created_at DESC LIMIT 1000`);
-    const profiles = (await repos.partner_profiles.list()).map(p => ({ ...ownProfile(p), customer: p.customer, created: p.created, updated: p.updated, idFile: p.idFile ? true : false }));
+    const [repRows] = await pool.query(`SELECT r.*, fp.first_name AS fromName, ap.first_name AS aboutName, ap.id AS aboutProfile, fc.name AS fromFull, ac.name AS aboutFull, fc.phone AS fromPhone, ac.phone AS aboutPhone,
+        d.package_title AS pkgTitle, d.departure_date AS date, (SELECT COUNT(*) FROM partner_reports x WHERE x.about_customer = r.about_customer) AS aboutCount,
+        (SELECT m.id FROM trip_partner_matches m WHERE m.id = r.match_id) AS liveMatch
+      FROM partner_reports r LEFT JOIN partner_profiles fp ON fp.customer_id = r.from_customer LEFT JOIN partner_profiles ap ON ap.customer_id = r.about_customer
+        LEFT JOIN customers fc ON fc.id = r.from_customer LEFT JOIN customers ac ON ac.id = r.about_customer LEFT JOIN departures d ON d.id = r.departure_id
+      ORDER BY r.status = 'Open' DESC, r.created_at DESC LIMIT 500`);
+    const rawProfiles = await repos.partner_profiles.list(), rated = await ratingsOf(rawProfiles.map(p => p.id));
+    const profiles = rawProfiles.map(p => ({ ...ownProfile(p), customer: p.customer, created: p.created, updated: p.updated, idFile: p.idFile ? true : false, verifiedAt: p.verifiedAt || '', verifiedBy: p.verifiedBy || '', rating: rated[p.id] || null }));
     const custs = new Map((await repos.customers.list()).map(c => [c.id, c]));
     profiles.forEach(p => { const c = custs.get(p.customer); p.customerName = c ? c.name : ''; p.phone = c ? c.phone : ''; p.email = c ? c.email : ''; });
     const ymd = v => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10));
@@ -565,6 +730,14 @@ const TripPartnerService = {
       requests: reqRows.map(r => ({ ...r, created: iso(r.created) })),
       matches: matchRows.map(r => ({ ...r, date: ymd(r.date), created: iso(r.created), messages: Number(r.messages), payerName: r.payer ? (r.payer === r.customerA ? r.aName : r.bName) : '' })),
       profiles,
+      reasons: P.REPORT_REASONS,
+      reports: repRows.map(r => {
+        const ex = (typeof r.extra === 'string' ? JSON.parse(r.extra || '{}') : r.extra) || {};
+        return { id: r.id, dep: r.departure_id, pkgTitle: r.pkgTitle, date: ymd(r.date), matchId: r.match_id, liveMatch: r.liveMatch || '', endAsk: !!ex.endAsk,
+          from: r.from_customer, about: r.about_customer, aboutProfile: r.aboutProfile || '', fromName: r.fromName || r.fromFull || '', aboutName: r.aboutName || r.aboutFull || '', fromFull: r.fromFull || '', aboutFull: r.aboutFull || '',
+          fromPhone: r.fromPhone || '', aboutPhone: r.aboutPhone || '', reason: r.reason, reasonLabel: P.REPORT_REASONS[r.reason] || r.reason || 'Blocked', note: r.note, blocked: !!r.blocked,
+          status: r.status, resolution: r.resolution, resolvedBy: r.resolved_by, resolvedAt: iso(r.resolved_at), created: iso(r.created_at), aboutCount: Number(r.aboutCount) };
+      }),
     };
   },
 
@@ -586,6 +759,56 @@ const TripPartnerService = {
       await tellExpired(expired, 'A traveller is not available right now.');
     } else throw badRequest('Choose approve or reject.');
     return repos.partner_profiles.get(id);
+  },
+
+  /* "ID verified" badge: staff checked the ID document against the profile */
+  async verifyProfile(staff, id, on) {
+    const p = await repos.partner_profiles.get(id); if (!p) throw notFound();
+    if (on && !p.idFile) throw badRequest('This traveller has not uploaded an ID document.');
+    await repos.partner_profiles.update(id, on ? { verified: true, verifiedAt: now(), verifiedBy: staff.name } : { verified: false, verifiedAt: '', verifiedBy: '' });
+    await log(staff, on ? 'marked partner ID verified' : 'removed ID verified', id, p.firstName);
+    return { ok: true, verified: !!on };
+  },
+
+  async resolveReport(staff, id, x) {
+    const [[r]] = await getPool().query('SELECT * FROM partner_reports WHERE id=?', [S(id, 32)]); if (!r) throw notFound();
+    const text = S(x.resolution, 600); if (!text) throw badRequest('Write what was done — it stays on the report.');
+    await getPool().query("UPDATE partner_reports SET status='Resolved', resolution=?, resolved_by=?, resolved_at=?, updated_at=? WHERE id=?", [text, staff.name, isoToDb(), isoToDb(), r.id]);
+    if (x.unblock) await getPool().query('DELETE FROM partner_blocks WHERE customer_id=? AND blocked_id=?', [r.from_customer, r.about_customer]);
+    await log(staff, 'resolved partner report', r.id, text.slice(0, 160) + (x.unblock ? ' · unblocked' : ''));
+    return { ok: true };
+  },
+
+  /* staff end a match (after a report): both back to the pool (if still booked), blocked from each other, both told */
+  async endMatch(staff, matchId, x) {
+    const reason = S(x.reason, 300); if (!reason) throw badRequest('Give a reason — both travellers are told.');
+    const s = await settings();
+    const res = await transaction(async conn => {
+      const mt = await repos.tp_matches.get(S(matchId, 32), conn, { lock: true }); if (!mt) throw notFound('This match does not exist any more.');
+      const d = await repos.departures.get(mt.dep, conn), reopen = !!d && P.requestsOpen(d, s), back = [];
+      for (const pid of [mt.poolA, mt.poolB].sort()) {
+        const pl = await repos.partner_pool.get(pid, conn, { lock: true }); if (!pl) continue;
+        const b = await repos.bookings.get(pl.booking, conn), live = !!b && !b.cancelled;
+        back.push({ pool: await repos.partner_pool.update(pl.id, { status: live ? 'Open' : 'Removed', note: 'Match ended by our team' }, conn), b, open: live && reopen });
+      }
+      await conn.query('DELETE FROM trip_partner_matches WHERE id=?', [mt.id]);
+      const t = isoToDb();
+      await conn.query('INSERT IGNORE INTO partner_blocks (customer_id, blocked_id, created_at) VALUES (?,?,?),(?,?,?)', [mt.customerA, mt.customerB, t, mt.customerB, mt.customerA, t]);
+      await conn.query("UPDATE partner_reports SET status='Resolved', resolution=?, resolved_by=?, resolved_at=?, updated_at=? WHERE match_id=? AND status='Open'", ['Match ended: ' + reason, staff.name, t, t, mt.id]);
+      return { mt, d, back };
+    });
+    const [pa, pb] = await Promise.all([profileOf(res.mt.customerA), profileOf(res.mt.customerB)]);
+    const nameOf = cid => ((cid === res.mt.customerA ? pa : pb) || {}).firstName || 'your partner';
+    await log(staff, 'ended partner match', res.mt.id, `${nameOf(res.mt.customerA)} + ${nameOf(res.mt.customerB)} · ${reason} · check their room`);
+    for (const x of res.back) {
+      if (!x.b) continue;
+      const by = await paidByOthers(x.b);
+      for (const p of by) await addNote(x.b.id, `Trip Partner match ended by ${staff.name}. ${inr(p.amount)} of this booking was paid by partner booking ${p.booking} (pay for both) — settle it with that traveller as per the Trip Partner terms.`, staff.name);
+      if (x.b.cancelled) continue;
+      const other = x.pool.customer === res.mt.customerA ? res.mt.customerB : res.mt.customerA;
+      await notifyCustomer(x.pool.customer, 'partner_match_ended', { ref: x.b.id, name: nameOf(other), trip: res.d ? res.d.pkgTitle : x.b.pkgTitle, date: res.d ? res.d.date : x.b.date, reason, open: x.open, link: pagePath(x.b.id) });
+    }
+    return { ok: true };
   },
 
   async idDocument(staff, id) {
@@ -613,8 +836,9 @@ const TripPartnerService = {
 
   async adminChat(staff, matchId) {
     const m = await repos.tp_matches.get(matchId); if (!m) throw notFound();
-    const [rows] = await getPool().query('SELECT ch.id, ch.text, ch.created_at AS at, p.first_name AS name FROM partner_chat ch LEFT JOIN partner_profiles p ON p.customer_id = ch.from_customer WHERE ch.match_id=? ORDER BY ch.id', [m.id]);
-    return rows.map(r => ({ ...r, id: Number(r.id), at: dbToIso(r.at) }));
+    const [rows] = await getPool().query('SELECT ch.id, ch.msg_key, ch.text, ch.created_at AS at, p.first_name AS name FROM partner_chat ch LEFT JOIN partner_profiles p ON p.customer_id = ch.from_customer WHERE ch.match_id=? ORDER BY ch.id', [m.id]);
+    const s = await settings();
+    return rows.map(r => { const it = P.chatItem(s.messages, r.msg_key); return { id: Number(r.id), name: r.name, at: dbToIso(r.at), text: it && it.re ? `${r.text}  (answer to: ${it.re.text})` : r.text }; });
   },
 };
 

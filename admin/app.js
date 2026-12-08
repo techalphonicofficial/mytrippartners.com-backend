@@ -43,6 +43,7 @@ const IC = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   check: '<path d="M5 12l5 5L20 7"/>',
+  bed: '<path d="M3 18V6M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5M7 11.5h.01"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   dot: '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
   alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',
@@ -63,7 +64,9 @@ const ic = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidde
 const PERM = {
   admin: '*',
   sales: { leads: 'rw', bookings: 'rw', departures: 'r', packages: 'r', coupons: 'r', partners: 'r', reviews: 'r', settings: 'r', activity: 'r', seo_pages: 'r', seo_templates: 'r', redirects: 'r', content: 'r', customers: 'r', notifications: 'r' },
-  ops: { leads: 'r', bookings: 'rw', departures: 'rwd', packages: 'rw', coupons: 'rw', partners: 'rw', reviews: 'rw', settings: 'r', activity: 'r', seo_pages: 'rw', seo_templates: 'rw', redirects: 'rwd', content: 'rwd', customers: 'r', notifications: 'r' },
+  ops: { leads: 'r', bookings: 'rw', departures: 'rwd', packages: 'rw', coupons: 'rw', partners: 'rw', reviews: 'rw', settings: 'r', activity: 'r', seo_pages: 'rw', seo_templates: 'rw', redirects: 'rwd', content: 'rwd', customers: 'r', notifications: 'r', rooms: 'rw' },
+  manager: { leads: 'r', bookings: 'rw', departures: 'rw', packages: 'r', partners: 'rw', settings: 'r', customers: 'r', notifications: 'r', rooms: 'rw' },
+  captain: {},
 };
 const can = (col, op) => { if (!ME) return false; const p = PERM[ME.role]; if (p === '*') return true; return !!(p && p[col] && p[col].includes(op)); };
 const LEAD_ST = ['New', 'Contacted', 'Quoted', 'Won', 'Lost'];
@@ -339,23 +342,26 @@ function renderLogin(msg) {
    Shell + router
    ===================================================================== */
 const NAV = [
-  ['Main', [['overview', 'Overview', 'home', null], ['leads', 'Leads', 'lead', 'leads'], ['bookings', 'Bookings', 'bag', 'bookings'], ['proofs', 'Payment proofs', 'rupee', 'bookings'], ['departures', 'Departures', 'cal', 'departures'], ['customers', 'Customers', 'users', 'customers']]],
+  ['Main', [['overview', 'Overview', 'home', null], ['leads', 'Leads', 'lead', 'leads'], ['bookings', 'Bookings', 'bag', 'bookings'], ['proofs', 'Payment proofs', 'rupee', 'bookings'], ['unpaid', 'Unpaid balances', 'phone', 'bookings'],['departures', 'Departures', 'cal', 'departures'], ['rooms', 'Rooms & check-in', 'bed', 'rooms'], ['customers', 'Customers', 'users', 'customers']]],
   ['Catalogue', [['packages', 'Packages & prices', 'box', 'packages'], ['coupons', 'Coupons', 'tag', 'coupons'], ['reviews', 'Reviews', 'star', 'reviews']]],
   ['Website', [['content', 'Website content', 'layout', 'content']]],
   ['Community', [['trip-partner', 'Trip Partner', 'users', 'partners']]],
   ['Marketing', [['seo', 'SEO & pSEO', 'globe', 'seo_pages']]],
-  ['Admin', [['staff', 'Staff & roles', 'shield', 'staff'], ['settings', 'Site settings', 'gear', 'settings'], ['notifications', 'Notifications', 'mail', 'notifications'], ['activity', 'Activity log', 'clock', 'activity']]],
+  ['Admin', [['staff', 'Staff & roles', 'shield', 'staff'], ['settings', 'Site settings', 'gear', 'settings'], ['integrations', 'Payment & email setup', 'rupee', 'integrations'], ['notifications', 'Notifications', 'mail', 'notifications'], ['activity', 'Activity log', 'clock', 'activity']]],
 ];
 const TITLES = Object.fromEntries(NAV.flatMap(g => g[1]).map(([k, l]) => [k, l]));
+/* a Trip Captain sees only their own trips */
+const CAPTAIN_NAV = [['Trips', [['rooms', 'My trips', 'bed', null]]]];
+const navFor = () => (ME && ME.role === 'captain' ? CAPTAIN_NAV : NAV);
 function shell() {
   $('#root').innerHTML = `<div class="shell" id="shell">
    <nav class="side" aria-label="Admin"><div class="brand"><img src="logo.png" alt=""><span><b>TripPartner</b><small>Admin console</small></span></div>
-    ${NAV.map(([g, items]) => { const vis = items.filter(i => !i[3] || can(i[3], 'r')); return vis.length ? `<div class="grp">${g}</div>${vis.map(([k, l, icn]) => `<a href="#/${k}" data-nav="${k}">${ic(icn)}<span>${l}</span><span class="ct" data-ct="${k}" hidden></span></a>`).join('')}` : ''; }).join('')}
+    ${navFor().map(([g, items]) => { const vis = items.filter(i => !i[3] || can(i[3], 'r')); return vis.length ? `<div class="grp">${g}</div>${vis.map(([k, l, icn]) => `<a href="#/${k}" data-nav="${k}">${ic(icn)}<span>${l}</span><span class="ct" data-ct="${k}" hidden></span></a>`).join('')}` : ''; }).join('')}
     <div class="me"><span class="av">${esc(initials(ME.name))}</span><span style="min-width:0;flex:1"><b>${esc(ME.name)}</b><small>${esc(ME.role)}</small></span><button class="icon-btn" id="logout" title="Log out" aria-label="Log out">${ic('out')}</button></div></nav>
    <div class="main">
     ${MODE === 'demo' ? `<div class="banner-demo">${ic('alert')}<span><b>Demo data.</b> No backend connected — sample records live in this browser only. Deploy the backend (see README) to use real data.</span><button class="btn g sm" id="demoreset">Reset demo data</button></div>` : ''}
     <header class="top"><button class="icon-btn burger" id="burger" aria-label="Open menu">${ic('menu')}</button><h1 id="ptitle"></h1><span class="sp"></span>
-     <div class="gsearch">${ic('search')}<label class="sr" for="gq">Search leads and bookings</label><input id="gq" type="search" placeholder="Search name, phone or booking ref" autocomplete="off"><div class="gres" id="gres" hidden></div></div>
+     <div class="gsearch" ${can('bookings', 'r') ? '' : 'hidden'}>${ic('search')}<label class="sr" for="gq">Search leads and bookings</label><input id="gq" type="search" placeholder="Search name, phone or booking ref" autocomplete="off"><div class="gres" id="gres" hidden></div></div>
      <button class="icon-btn" id="theme" title="Dark / light mode" aria-label="Toggle dark mode">${ic('moon')}</button></header>
     <main class="page" id="page"></main></div></div>`;
   $('#logout').onclick = async () => { try { await http('POST', 'auth/logout'); } catch (e) { /* ignore */ } ME = null; renderLogin(); };
@@ -386,12 +392,13 @@ const setCt = (k, n) => { const el = $(`[data-ct="${k}"]`); if (el) { el.textCon
 const PAGES = {};
 async function route() {
   if (!ME) return;
-  const [, page = 'overview', id] = (location.hash.match(/^#\/([\w-]+)(?:\/(.+))?/) || []);
-  const fn = PAGES[page] ? page : 'overview';
-  const navItem = NAV.flatMap(g => g[1]).find(i => i[0] === fn);
+  const [, page = ME.role === 'captain' ? 'rooms' : 'overview', id] = (location.hash.match(/^#\/([\w-]+)(?:\/(.+))?/) || []);
+  const fn = ME.role === 'captain' ? 'rooms' : PAGES[page] ? page : 'overview';
+  const navItem = navFor().flatMap(g => g[1]).find(i => i[0] === fn);
   if (navItem && navItem[3] && !can(navItem[3], 'r')) { $('#page').innerHTML = `<div class="card"><h3>${ic('shield')} No access</h3><p class="muted">Your role (${esc(ME.role)}) cannot open ${esc(TITLES[fn])}. Ask an admin for access.</p></div>`; return; }
   $$('[data-nav]').forEach(a => { if (a.dataset.nav === fn) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  $('#ptitle').textContent = TITLES[fn]; document.title = TITLES[fn] + ' — TripPartner Admin';
+  const title = ME.role === 'captain' && fn === 'rooms' ? 'My trips' : TITLES[fn];
+  $('#ptitle').textContent = title; document.title = title + ' — TripPartner Admin';
   if (!$('#drawer').hidden) { dwClose = null; closeDrawer(); $('.dw').classList.remove('wide'); }
   $('#page').innerHTML = '<p class="muted">Loading…</p>';
   try { await PAGES[fn](id ? decodeURIComponent(id) : null); counts(); } catch (e) { if (e.message !== 'Session expired') $('#page').innerHTML = `<div class="card"><h3>${ic('alert')} Could not load this page</h3><p class="muted">${esc(e.message)}</p></div>`; }
@@ -593,10 +600,13 @@ async function bookingDrawer(id, redraw) {
     ${!b.cancelled && bal > 0 ? `<div class="acts" style="margin-top:10px"><a class="btn wa sm" href="${wa(b.phone, `Hi ${b.name.split(' ')[0]}, please pay ${inr(pd ? bal : Math.min(bal, b.adv || bal))} for your TripPartner booking ${b.id} by UPI or bank transfer and upload the payment screenshot here: ${payLink(b.id)}`)}" target="_blank" rel="noopener">${ic('wa')} Send payment link</a><button class="btn g sm" type="button" id="cpl">Copy payment link</button></div>` : ''}</div>
    <div class="sect"><h4>Payments</h4><ul class="tl">${(b.payments || []).map(x => `<li><b class="num">${inr(x.amount)}</b> · ${esc(x.mode)}${x.ref ? ' · ' + esc(x.ref) : ''}<small>${esc(x.by || '')} · ${fmtD(x.at)}</small></li>`).join('') || '<li class="muted">No payments recorded yet.</li>'}</ul>
     ${w && !b.cancelled ? `<form id="pf" class="fg">${fld('Amount (₹)', 'amount', bal > 0 ? (pd ? bal : Math.min(bal, b.adv || bal)) : '', 'number', 'min="1" required')}${sel('Mode', 'mode', PAY_MODES, 'UPI')}${fld('Reference / UTR', 'ref')}${fld('Date received', 'at', today(), 'date')}<div class="full acts"><button class="btn" type="submit">${ic('plus')} Record payment</button></div></form>` : ''}</div>
+   ${b.cancelReason ? `<div class="notice" style="background:var(--red-soft)">${esc(b.cancelReason)}</div>` : ''}
+   <div class="sect" id="olpay"><h4>Online payments &amp; refunds</h4><p class="muted" style="font-size:13px">Loading…</p></div>
    ${w ? `<form id="be" class="sect"><h4>Edit booking</h4><div class="fg">${b.dep ? sel('Departure', 'dep', depOpts.map(d => [d.id, depLabel(d) + (d.id === b.dep ? ' (current)' : d.left != null ? ' · ' + d.left + ' left' : '')]), b.dep) + sel('Room sharing', 'sharing', SHARING.map(([k, l]) => [k, l]), b.sharing) : fld('Departure date', 'date', b.date, 'date') + sel('Hotel', 'hotel', Object.entries(HOTEL), b.hotel)}${fld('Adults', 'ad', b.ad, 'number', 'min="1"')}${fld('Children', 'ch', b.ch || 0, 'number', 'min="0"')}${fld('Total (₹)', 'total', b.total, 'number', 'min="0"')}${fld('Advance (₹)', 'adv', b.adv, 'number', 'min="0"')}${fld('Traveller names', 'names', b.names || '', 'textarea')}</div><div class="acts"><button class="btn" type="submit">Save</button></div></form>` : ''}
    <div class="sect"><h4>Internal notes</h4>${w ? `<form id="nf" class="acts" style="flex-wrap:nowrap"><input name="text" placeholder="e.g. Hotel confirmed — voucher pending" aria-label="Add note"><button class="btn g" type="submit">Add</button></form>` : ''}<ul class="tl">${(b.staffNotes || []).slice().reverse().map(n => `<li>${esc(n.text)}<small>${esc(n.by)} · ${fmtDT(n.at)}</small></li>`).join('') || '<li class="muted">No notes yet.</li>'}</ul></div>
    ${w ? `<div class="sect"><div class="acts">${b.cancelled ? '<button class="btn g sm" id="cx" data-v="0">Restore booking</button>' : '<button class="btn d sm" id="cx" data-v="1">Cancel booking</button>'}${ME.role === 'admin' ? '<button class="btn d sm" id="del">Delete</button>' : ''}</div></div>` : ''}`, root => {
     $$('[data-stage]', root).forEach(btn => btn.onclick = async () => { try { await api.update('bookings', id, { status: +btn.dataset.stage, staffNotes: [...(b.staffNotes || []), { at: new Date().toISOString(), by: ME.name, text: 'Stage → ' + STAGES[btn.dataset.stage - 1] }] }); toast('Stage updated'); refresh(); } catch (e) { fail(e); } });
+    onlinePay(b, $('#olpay', root), refresh);
     const pf = $('#pf', root); if (pf) pf.onsubmit = async e => { e.preventDefault(); const d = formData(pf); if (!(+d.amount > 0)) return toast('Enter an amount', true);
       const payments = [...(b.payments || []), { at: d.at || today(), amount: +d.amount, mode: d.mode, ref: d.ref, by: ME.name }], np = payments.reduce((a, x) => a + x.amount, 0);
       const patch = { payments }; if (b.status < 3 && np >= (+b.adv || 0)) patch.status = 3;
@@ -624,6 +634,196 @@ function printBooking(b) {
    Payment proofs — verify customer UPI / bank-transfer payments
    ===================================================================== */
 F.proofs = { tab: 'Pending', q: '' };
+
+/* =====================================================================
+   Rooms & check-in (admin / ops / Trip Manager) — "My trips" for a Trip Captain
+   ===================================================================== */
+const PAY_ST = { Paid: 'ok', Advance: 'warn', Part: 'warn', Unpaid: 'bad' };
+const G_LABEL = { M: 'Male', F: 'Female', O: 'Other' };
+const CAPACITY = { solo: 1, double: 2, triple: 3, quad: 4 };
+PAGES.rooms = async id => {
+  if (id === 'no-shows') return noShowsPage();
+  if (id) return tripOps(id);
+  const f = F.rooms || (F.rooms = { past: false }), cap = ME.role === 'captain';
+  const [rows] = await Promise.all([http('GET', 'ops/trips' + (f.past ? '?past=1' : '')), loadCaps()]);
+  $('#page').innerHTML = `<div class="notice" style="margin-bottom:14px">${ic('bed')} ${cap
+    ? 'Your trips. Open one for the traveller list, payment status, rooms and emergency contacts, and to check travellers in at the pickup point.'
+    : 'Room allotment per trip: group bookings keep the rooms they chose, matched Trip Partner pairs share a double, the company fills the rest with same-gender rooms. Check-in opens once a booking is fully paid.'}</div>
+   <div class="toolbar"><label class="chk" style="margin:0"><input type="checkbox" id="past" ${f.past ? 'checked' : ''}> Show past trips</label><span style="flex:1"></span><a class="btn g sm" href="#/rooms/no-shows">${ic('alert')} No-shows</a></div>
+   ${rows.length ? `<div class="card" style="padding:4px 14px"><div class="rows">${rows.map(t => `<a href="#/rooms/${esc(t.id)}"><span class="pkgc" style="flex:1;min-width:0">${pkgImg(t.pkg)}<span><b>${esc(pkgTitle(t.pkg, t.pkgTitle))}</b><small>${fmtD(t.date)}${t.end ? ' – ' + fmtD(t.end) : ''} · ${t.travellers} traveller${t.travellers === 1 ? '' : 's'}${!cap ? ' · ' + (t.captain ? 'captain ' + esc(capName(t.captain)) : '<span style="color:var(--amber)">no captain</span>') : ''}</small></span></span>
+     <span class="num" style="font-size:12.5px;text-align:right;color:var(--muted)">Fully paid ${t.paid}/${t.travellers}<br>Checked in ${t.checkedIn} · in rooms ${t.placed}${t.proposals ? `<br><b style="color:var(--amber)">${t.proposals} proposal${t.proposals > 1 ? 's' : ''} to decide</b>` : ''}</span></a>`).join('')}</div></div>`
+    : `<p class="muted">${cap ? 'No trips are assigned to you yet. The admin sets the captain on each departure.' : 'No upcoming trips.'}</p>`}`;
+  $('#past').onchange = e => { f.past = e.target.checked; PAGES.rooms(); };
+};
+
+async function tripOps(depId) {
+  const t = await http('GET', 'ops/trips/' + encodeURIComponent(depId)), C = t.can, cap = ME.role === 'captain';
+  const f = F.trip && F.trip.dep === depId ? F.trip : (F.trip = { dep: depId, tab: 'travellers' });
+  const T = t.travellers, seat = k => T.find(x => x.key === k) || {}, redo = () => tripOps(depId);
+  const rooms = t.rooms.filter(r => r.status === 'Approved'), props = t.rooms.filter(r => r.status === 'Proposed');
+  const stats = [['Travellers', T.length], ['Fully paid', T.filter(x => x.pay === 'Paid').length], ['Checked in', T.filter(x => x.checkin).length], ['In a room', T.filter(x => x.room && x.room.status === 'Approved').length],
+    ...(C.attendance ? [['Present', T.filter(x => x.att === 'P').length], ['No-show', T.filter(x => x.att === 'N').length]] : [])];
+  const attCell = x => `<td><div class="tabs" role="group" aria-label="Attendance of ${esc(x.name)}" style="flex-wrap:nowrap;white-space:nowrap"><button aria-pressed="${x.att === 'P'}" data-att="${esc(x.key)}" data-v="P" title="Present at pickup" style="white-space:nowrap">✓ Present</button><button aria-pressed="${x.att === 'N'}" data-att="${esc(x.key)}" data-v="N" title="Did not turn up" style="white-space:nowrap">No-show</button></div></td>`;
+  const tr = x => `<tr>
+    <td><b>${esc(x.name)}</b><small class="muted" style="display:block">${cap ? esc(x.b) : `<a href="#/bookings/${esc(x.b)}">${esc(x.b)}</a>`}${x.lead ? '' : ' · with ' + esc(seat(x.b + '#0').name)}${x.group > 1 && x.lead ? ' · group of ' + x.group : ''}${x.splitLabel && x.lead ? ' · rooms: ' + esc(x.splitLabel) : ''}</small></td>
+    <td>${x.gender ? G_LABEL[x.gender] : '<span class="muted">?</span>'}${x.age ? ' · ' + x.age : ''}</td>
+    <td>${esc(SHARING_LABEL[x.sharing] || x.sharing)}${x.partnerOf ? `<small style="display:block">Partner: ${esc(seat(x.partnerOf).name || '—')}</small>` : ''}</td>
+    <td>${x.lead ? `<span class="st ${PAY_ST[x.pay] || ''}">${x.pay === 'Paid' ? 'Fully paid' : x.pay}</span>${x.balance ? `<small class="num" style="display:block">due ${inr(x.balance)}</small>` : ''}` : ''}</td>
+    <td>${x.room ? esc(x.room.label) + (x.room.status === 'Proposed' ? ' <small class="muted">(proposal)</small>' : '') : C.propose ? `<button class="btn g sm" data-prop="${esc(x.key)}">Propose</button>` : '<span class="muted">—</span>'}</td>
+    <td>${x.lead ? (x.checkin ? `<button class="btn g sm" data-ci="${esc(x.b)}" title="Details">${ic('check')} ${x.checkin.mode === 'self' ? 'Self' : x.checkin.mode === 'captain' ? 'Captain' : 'Staff'}</button>` : x.pay === 'Paid' ? `<button class="btn sm" data-ci="${esc(x.b)}">Check in</button>` : '<small class="muted">after full payment</small>') : ''}</td>
+    <td>${x.lead ? `<a class="num" href="tel:+91${digits(x.phone)}">${esc(x.phone)}</a>${x.emergency ? `<small style="display:block">Emergency: ${esc(x.emergency.name)} · <a class="num" href="tel:+91${digits(x.emergency.phone)}">${esc(x.emergency.phone)}</a></small>` : '<small class="muted" style="display:block">no emergency contact yet</small>'}` : ''}${x.idDoc ? ` <a class="btn g sm" target="_blank" rel="noopener" href="${API_BASE}ops/trips/${esc(depId)}/id/${esc(x.idDoc)}">ID</a>` : ''}</td>${C.attendance ? attCell(x) : ''}</tr>`;
+  const roomCard = r => `<div class="card" style="padding:12px 14px">
+    <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b>${esc(r.label)}</b><span class="muted">${esc(SHARING_LABEL[r.type] || r.type)} · ${r.members.length}/${r.cap}</span><span style="flex:1"></span>${C.edit ? `<button class="btn g sm" data-room="${esc(r.id)}">Edit</button><button class="btn d sm" data-delroom="${esc(r.id)}">Delete</button>` : ''}</div>
+    <ul style="margin:6px 0 0;padding-left:18px;font-size:13.5px">${r.members.map(m => { const s = seat(m.key); return `<li>${esc(m.name)} <small class="muted">${s.gender ? G_LABEL[s.gender] : '?'}${s.age ? ', ' + s.age : ''} · ${esc(m.b)}</small></li>`; }).join('')}</ul>
+    ${r.flags.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${r.flags.map(x => `<span class="st warn">${esc(x)}</span>`).join('')}</div>` : ''}${r.note ? `<small class="muted" style="display:block;margin-top:4px">${esc(r.note)}${r.aloneOk ? ' · alone approved' : ''}</small>` : ''}</div>`;
+  const propCard = r => `<div class="card" style="padding:12px 14px"><b>${esc(r.what || r.label)}</b><small class="muted" style="display:block">Proposed by ${esc(r.proposedBy)} · ${fmtDT(r.created)}${r.note ? ' · ' + esc(r.note) : ''}</small>
+    ${C.decide ? `<div class="acts" style="margin-top:8px"><button class="btn sm" data-dec="${esc(r.id)}" data-v="1">${ic('check')} Approve</button><input data-why="${esc(r.id)}" placeholder="Reason (if rejecting)" aria-label="Reason" style="flex:1;min-width:160px"><button class="btn d sm" data-dec="${esc(r.id)}" data-v="0">Reject</button></div>` : '<small class="muted">Waiting for the admin.</small>'}</div>`;
+  const tabs = [['travellers', 'Travellers', T.length], ['rooms', 'Rooms', rooms.length], ['proposals', 'Proposals', props.length]];
+  $('#page').innerHTML = `<div class="toolbar" style="align-items:flex-start"><a class="btn g sm" href="#/rooms">← ${cap ? 'My trips' : 'All trips'}</a>
+     <div style="flex:1;min-width:220px"><b style="font-size:17px">${esc(pkgTitle(t.trip.pkg, t.trip.pkgTitle))}</b><small class="muted" style="display:block">${fmtD(t.trip.date)}${t.trip.end ? ' – ' + fmtD(t.trip.end) : ''}${t.trip.captainName ? ' · captain ' + esc(t.trip.captainName) + (t.trip.captainPhone ? ' (' + esc(t.trip.captainPhone) + ')' : '') : ''}${t.trip.note ? ' · ' + esc(t.trip.note) : ''}${t.trip.pickup ? '<br>Pickup: ' + esc(t.trip.pickup) : ''}</small></div>
+     ${C.edit ? `<button class="btn sm" id="auto">${ic('bed')} Auto-allot rooms</button><button class="btn g sm" id="newroom">${ic('plus')} New room</button>` : ''}<button class="btn g sm" id="tcsv">${ic('dl')} Traveller list</button><button class="btn g sm" id="tsos" title="Printable list of every traveller with their emergency contact — keep a copy offline">${ic('alert')} Emergency sheet</button></div>
+   <div class="money" style="margin-bottom:12px">${stats.map(([l, n]) => `<div><small>${l}</small><b class="num">${n}</b></div>`).join('')}</div>
+   ${t.unplaced && C.edit ? `<p class="notice" style="background:var(--amber-soft)">${ic('alert')} ${t.unplaced} traveller${t.unplaced > 1 ? 's are' : ' is'} not in a room yet. <b>Auto-allot</b> places everyone the rules can decide; the rest need a captain proposal or your decision.</p>` : ''}
+   <div class="toolbar"><div class="tabs" role="group" aria-label="View">${tabs.map(([k, l, n]) => `<button aria-pressed="${f.tab === k}" data-tab="${k}">${l}<small class="num">${n}</small></button>`).join('')}</div></div>
+   ${f.tab === 'rooms' ? (rooms.length ? `<div class="g2e">${rooms.map(roomCard).join('')}</div>` : '<p class="muted">No rooms yet.</p>')
+    : f.tab === 'proposals' ? (props.length ? `<div style="display:grid;gap:10px">${props.map(propCard).join('')}</div>` : '<p class="muted">No proposals waiting.</p>')
+    : T.length ? `<div class="tw"><table><thead><tr><th>Traveller</th><th>Gender · age</th><th>Sharing</th><th>Payment</th><th>Room</th><th>Check-in</th><th>Contact</th>${C.attendance ? '<th>At pickup</th>' : ''}</tr></thead><tbody>${T.map(tr).join('')}</tbody></table></div>` : '<p class="muted">No travellers on this trip yet.</p>'}`;
+  const pg = $('#page');
+  $$('[data-tab]', pg).forEach(b => b.onclick = () => { f.tab = b.dataset.tab; redo(); });
+  $('#tcsv').onclick = () => csvLocal(`trip-${t.trip.date}-${depId}`, T.map(x => ({ booking: x.b, traveller: x.name, gender: G_LABEL[x.gender] || '', age: x.age || '', sharing: x.sharing, partner: x.partnerOf ? seat(x.partnerOf).name : '', payment: x.lead ? x.pay : '', balance: x.lead ? x.balance : '', room: x.room ? x.room.label : '', checkin: x.checkin ? x.checkin.mode : '', phone: x.phone || '', emergency: x.emergency ? `${x.emergency.name} ${x.emergency.phone}` : '' })));
+  const au = $('#auto'); if (au) au.onclick = async () => { try { const r = await http('POST', `ops/trips/${encodeURIComponent(depId)}/auto`); toast(`${r.created} room${r.created === 1 ? '' : 's'} made${r.left.length ? ` · ${r.left.length} left to decide` : ''}`); if (r.left.length) setTimeout(() => toast(r.left.map(x => `${x.name}: ${x.why}`).join(' · ')), 2600); redo(); } catch (e) { fail(e); } };
+  const nr = $('#newroom'); if (nr) nr.onclick = () => roomDrawer(t, null, redo);
+  $$('[data-room]', pg).forEach(b => b.onclick = () => roomDrawer(t, rooms.find(r => r.id === b.dataset.room), redo));
+  $$('[data-delroom]', pg).forEach(b => b.onclick = async () => { if (!confirmInline(b)) return; try { await http('DELETE', 'ops/rooms/' + encodeURIComponent(b.dataset.delroom)); toast('Room deleted'); redo(); } catch (e) { fail(e); } });
+  $$('[data-prop]', pg).forEach(b => b.onclick = () => proposeDrawer(t, seat(b.dataset.prop), redo));
+  $$('[data-ci]', pg).forEach(b => b.onclick = () => checkinDrawer(t, b.dataset.ci, redo));
+  $('#tsos').onclick = () => emergencySheet(t);
+  $$('[data-att]', pg).forEach(b => b.onclick = async () => { const x = seat(b.dataset.att), v = x.att === b.dataset.v ? '' : b.dataset.v;
+    try { await http('POST', `ops/trips/${encodeURIComponent(depId)}/attendance`, { key: b.dataset.att, status: v }); toast(v === 'P' ? `${x.name}: present` : v === 'N' ? `${x.name}: no-show` : 'Cleared'); redo(); } catch (e) { fail(e); } });
+  $$('[data-dec]', pg).forEach(b => b.onclick = async () => { const ok = b.dataset.v === '1', why = ($(`[data-why="${b.dataset.dec}"]`, pg) || {}).value || '';
+    try { await http('POST', `ops/rooms/${encodeURIComponent(b.dataset.dec)}/decide`, { approve: ok, reason: why }); toast(ok ? 'Approved' : 'Rejected'); redo(); } catch (e) { fail(e); } });
+}
+
+/* printable emergency sheet for the captain: every traveller, mobile, emergency contact, room, partner (print or save as PDF to keep offline) */
+function emergencySheet(t) {
+  const T = t.travellers, seat = k => T.find(x => x.key === k) || {}, tr = t.trip;
+  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this site to open the sheet', true);
+  const rows = T.map((x, i) => { const lead = x.lead ? x : seat(x.b + '#0'), em = lead.emergency;
+    return `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b><br><small>${[esc([G_LABEL[x.gender], x.age].filter(Boolean).join(', ')), esc(x.b) + (x.lead ? '' : ' (with ' + esc(lead.name || '') + ')')].filter(Boolean).join(' · ')}</small></td>
+      <td>${esc(lead.phone || '')}</td><td>${em ? `${esc(em.name)}<br><b>${esc(em.phone)}</b>` : '<i>not given</i>'}</td><td>${x.room ? esc(x.room.label) : ''}</td><td>${x.partnerOf ? esc(seat(x.partnerOf).name || '') : ''}</td><td></td></tr>`; }).join('');
+  const missing = T.filter(x => x.lead && !x.emergency).length;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Emergency sheet — ${esc(tr.pkgTitle || tr.pkg)} ${esc(tr.date)}</title>
+    <style>body{font:12.5px/1.45 system-ui,Segoe UI,Arial,sans-serif;margin:22px;color:#111}h1{font-size:18px;margin:0 0 4px}p{margin:2px 0}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #888;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eee}td:last-child{width:46px}small{color:#555}.bar{margin:10px 0;display:flex;gap:8px}button{font:inherit;padding:6px 12px;cursor:pointer}@media print{.bar{display:none}body{margin:8mm}}</style></head>
+    <body><div class="bar"><button id="pr">Print / Save as PDF</button></div><h1>Emergency sheet — ${esc(tr.pkgTitle || tr.pkg)}</h1>
+    <p><b>${esc(fmtD(tr.date))}${tr.end ? ' – ' + esc(fmtD(tr.end)) : ''}</b> · ${T.length} travellers${tr.captainName ? ` · Trip Captain: <b>${esc(tr.captainName)}</b>${tr.captainPhone ? ' ' + esc(tr.captainPhone) : ''}` : ''}</p>
+    ${tr.pickup ? `<p>Pickup: ${esc(tr.pickup)}</p>` : ''}${missing ? `<p style="color:#b00">${missing} booking${missing > 1 ? 's have' : ' has'} no emergency contact yet — ask at pickup.</p>` : ''}
+    <table><thead><tr><th>#</th><th>Traveller</th><th>Mobile</th><th>Emergency contact</th><th>Room</th><th>Partner</th><th>✓</th></tr></thead><tbody>${rows}</tbody></table>
+    <p style="margin-top:10px"><small>Printed ${esc(new Date().toLocaleString('en-IN'))}. Personal data — keep it safe and destroy it after the trip.</small></p></body></html>`);
+  w.document.close();
+  w.document.getElementById('pr').onclick = () => w.print();
+}
+
+/* every no-show (last 12 months) on the trips this staff member can open */
+async function noShowsPage() {
+  const rows = await http('GET', 'ops/no-shows');
+  $('#page').innerHTML = `<div class="toolbar"><a class="btn g sm" href="#/rooms">← Trips</a><b style="font-size:17px">No-shows</b><span class="muted">Travellers the captain marked “No-show” at pickup (last 12 months)</span></div>`
+    + table({ id: 'nos', rows, pageSize: 50, empty: 'No no-shows recorded.', cols: [
+      { k: 'date', label: 'Trip', sort: true, html: r => `<a href="#/rooms/${esc(r.dep)}"><b class="num">${fmtD(r.date)}</b></a><small>${esc(r.pkgTitle || '')}</small>` },
+      { k: 'name', label: 'Traveller', sort: true, html: r => `<b>${esc(r.name)}</b><small>${ME.role === 'captain' ? esc(r.b) : bkLink(r.b)}${r.partner ? ' · Trip Partner' : ''}${r.lead ? '' : ' · co-traveller'}</small>` },
+      { k: 'phone', label: 'Mobile', html: r => r.phone ? `<a class="num" href="tel:+91${digits(r.phone)}">${esc(r.phone)}</a>` : '' },
+      { k: 'pay', label: 'Payment', sort: true, html: r => `<span class="st ${PAY_ST[r.pay] || ''}">${r.pay === 'Paid' ? 'Fully paid' : esc(r.pay)}</span>` },
+      { k: 'at', label: 'Marked', sort: true, html: r => `<span class="num">${fmtDT(r.at)}</span><small>${esc(r.by || '')}</small>` }] });
+  bindTable($('#page'), 'nos', noShowsPage, () => {});
+}
+
+/* create / edit a room: type + travellers (the unplaced ones and this room's own) */
+function roomDrawer(t, r, redo) {
+  const T = t.travellers, mine = r ? r.members.map(m => m.key) : [], pick = T.filter(x => !x.room || mine.includes(x.key));
+  const admin = ME.role === 'admin';
+  openDrawer(r ? 'Edit ' + r.label : 'New room', `<form id="rmf" class="fg">
+    ${sel('Room type', 'type', Object.keys(CAPACITY).map(k => [k, `${SHARING_LABEL[k]} (${CAPACITY[k]})`]), r ? r.type : 'double')}${fld('Label', 'label', r ? r.label : '', 'text', 'placeholder="Auto, e.g. Double 3" maxlength="60"')}
+    <div class="full"><span class="muted" style="font-size:12.5px">Travellers — not yet in a room${r ? ', and this room’s own' : ''}</span>
+     <div style="display:grid;gap:4px;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:6px">${pick.length ? pick.map(x => `<label class="chk"><input type="checkbox" data-m="${esc(x.key)}" ${mine.includes(x.key) ? 'checked' : ''}> ${esc(x.name)} <small class="muted">${x.gender ? G_LABEL[x.gender] : 'gender ?'}${x.age ? ', ' + x.age : ''} · ${esc(SHARING_LABEL[x.sharing] || x.sharing)} · ${esc(x.b)}${x.partnerOf ? ' · partner ' + esc((T.find(y => y.key === x.partnerOf) || {}).name || '') : ''}</small></label>`).join('') : '<p class="muted">Everyone is in a room.</p>'}</div></div>
+    ${fld('Note', 'note', r ? r.note : '', 'text', 'class="full" maxlength="300"')}
+    <div class="full">${chk('Approved to stay alone in this room (did not book solo)', 'aloneOk', !!(r && r.aloneOk))}</div>
+    ${admin ? `<div class="full">${chk('Admin decision: allow a mixed-gender room or splitting a matched pair (odd cases, after talking to the travellers)', 'force', false)}</div>` : ''}
+    <div class="full acts"><button class="btn" type="submit">Save room</button></div></form>`, root => {
+    const fm = $('#rmf', root);
+    fm.onsubmit = async e => { e.preventDefault(); const x = formData(fm); x.members = $$('[data-m]', root).filter(c => c.checked).map(c => c.dataset.m); if (r) x.id = r.id;
+      if (x.members.length > CAPACITY[x.type]) return toast(`A ${x.type} room holds ${CAPACITY[x.type]}`, true);
+      try { await http('POST', `ops/trips/${encodeURIComponent(t.trip.id)}/rooms`, x); toast('Room saved'); closeDrawer(); redo(); } catch (err) { fail(err); } };
+  });
+}
+
+/* captain (or staff): a traveller nobody can share with — a room alone, or a move into a triple / quad */
+function proposeDrawer(t, s, redo) {
+  const open = t.rooms.filter(r => r.status === 'Approved' && ['triple', 'quad'].includes(r.type) && r.members.length < r.cap);
+  openDrawer('Room proposal · ' + s.name, `<p class="muted" style="margin-top:0">${esc(s.name)} (${s.gender ? G_LABEL[s.gender] : 'gender unknown'}, ${esc(SHARING_LABEL[s.sharing] || s.sharing)}) has no room. Propose one option — the admin approves or rejects it.</p>
+   <form id="ppf" class="fg"><div class="full" style="display:grid;gap:6px"><label class="chk"><input type="radio" name="option" value="alone" checked> Double room alone</label><label class="chk"><input type="radio" name="option" value="move"> Move to a triple or quad room</label></div>
+    ${sel('Room type (for a move)', 'type', [['triple', 'Triple'], ['quad', 'Quad']], 'triple')}${sel('Into an existing room (optional)', 'room', [['', 'A new room'], ...open.map(r => [r.id, `${r.label} · ${r.members.length}/${r.cap} · ${r.members.map(m => m.name).join(', ')}`])], '')}
+    <div class="full">${chk('Refund the price difference to the traveller', 'refund', false)}</div>${fld('Note for the admin', 'note', '', 'textarea', 'maxlength="300" placeholder="e.g. Spoke to her — happy to join the triple with two other women"')}
+    <div class="full acts"><button class="btn" type="submit">Send proposal</button></div></form>`, root => {
+    const fm = $('#ppf', root);
+    fm.onsubmit = async e => { e.preventDefault(); const opt = (fm.querySelector('[name=option]:checked') || {}).value || 'alone', x = formData(fm);
+      try { await http('POST', `ops/trips/${encodeURIComponent(t.trip.id)}/propose`, { seat: s.key, option: opt, type: x.type, room: x.room, refund: x.refund, note: x.note }); toast('Proposal sent to the admin'); closeDrawer(); redo(); } catch (err) { fail(err); } };
+  });
+}
+
+/* check-in by the captain / staff at the pickup point (fully paid bookings) */
+function checkinDrawer(t, ref, redo) {
+  const ms = t.travellers.filter(x => x.b === ref), lead = ms[0], done = lead.checkin;
+  openDrawer(`Check-in · ${ref}`, `${done ? `<p class="notice" style="background:var(--green-soft)">${ic('check')} Checked in (${esc(done.mode)}) · ${fmtDT(done.at)}</p>` : '<p class="muted" style="margin-top:0">Confirm each traveller’s details and the emergency contact. Check the ID at the pickup point.</p>'}
+   <form id="cif" class="fg">${ms.map((x, i) => `<div class="full sect" style="margin:0"><h4 style="margin:6px 0">Traveller ${i + 1}${i === 0 ? ' (lead)' : ''}</h4></div>${fld('Full name', 'n' + i, x.name.startsWith('Traveller ') ? '' : x.name, 'text', 'required maxlength="80"')}${sel('Gender', 'g' + i, [['', 'Choose'], ['M', 'Male'], ['F', 'Female'], ['O', 'Other']], x.gender || '')}${fld('Age', 'a' + i, x.age || '', 'number', 'min="1" max="120" required')}`).join('')}
+    <div class="full sect" style="margin:0"><h4 style="margin:6px 0">Emergency contact (not travelling)</h4></div>${fld('Name', 'en', lead.emergency ? lead.emergency.name : '', 'text', 'required maxlength="80"')}${fld('Mobile', 'ep', lead.emergency ? lead.emergency.phone : '', 'tel', 'required inputmode="numeric"')}
+    <div class="full acts"><button class="btn" type="submit">${ic('check')} ${done ? 'Save details' : 'Check in'}</button>${done && (ME.role !== 'captain' || done.mode === 'captain') ? '<button class="btn d" type="button" id="ciu">Undo check-in</button>' : ''}</div></form>`, root => {
+    const fm = $('#cif', root);
+    fm.onsubmit = async e => { e.preventDefault(); const x = formData(fm);
+      const body = { travellers: ms.map((_, i) => ({ name: x['n' + i], gender: x['g' + i], age: x['a' + i] })), emergency: { name: x.en, phone: x.ep } };
+      try { await http('POST', 'ops/checkin/' + encodeURIComponent(ref), body); toast('Checked in'); closeDrawer(); redo(); } catch (err) { fail(err); } };
+    const u = $('#ciu', root); if (u) u.onclick = async () => { if (!confirmInline(u)) return; try { await http('POST', `ops/checkin/${encodeURIComponent(ref)}/undo`); toast('Check-in undone'); closeDrawer(); redo(); } catch (err) { fail(err); } };
+  });
+}
+
+/* booking drawer: Razorpay / test orders, refunds already sent, and the refund form (admin + operations) */
+const ORDER_ST = { Paid: 'ok', Failed: 'bad', Created: 'warn' };
+async function onlinePay(b, box, refresh) {
+  if (!box || MODE !== 'live') { if (box) box.remove(); return; }
+  let r; try { r = await http('GET', 'payments/booking/' + encodeURIComponent(b.id)); } catch (e) { box.innerHTML = `<h4>Online payments &amp; refunds</h4><p class="muted" style="font-size:13px">${esc(e.message)}</p>`; return; }
+  const q = r.refund, canRf = ['admin', 'ops'].includes(ME.role) && q.refundable > 0;
+  const rule = q.rule ? `${q.pct}% (${b.cancelled ? 'cancelled' : 'if cancelled today,'} ${q.days} days before departure — rule “${q.rule.days}+ days”)` : q.days == null ? '' : `no rule matches ${q.days} days before — 0%`;
+  box.innerHTML = `<h4>Online payments &amp; refunds</h4>
+   <ul class="tl">${r.orders.map(o => `<li><b class="num">${inr(o.amount)}</b> · ${esc(o.purpose)}${o.covers.length > 1 ? ' (covers ' + o.covers.map(c => esc(c.booking)).join(' + ') + ')' : ''} · <span class="st ${ORDER_ST[o.status] || ''}">${esc(o.status)}</span>${o.payment_id ? ' · <span class="num">' + esc(o.payment_id) + '</span>' : ''}${o.error ? ' · ' + esc(o.error) : ''}<small>${esc(o.gateway === 'test' ? 'Test mode' : 'Razorpay')} · ${esc(o.id)} · ${fmtDT(o.created_at)}</small></li>`).join('') || '<li class="muted">No online payment tried.</li>'}</ul>
+   ${q.refunds.length ? `<h4 style="margin-top:12px">Refunds</h4><ul class="tl">${q.refunds.map(x => `<li><b class="num">${inr(x.amount)}</b> · ${esc(x.mode)}${x.ref ? ' · <span class="num">' + esc(x.ref) + '</span>' : ''} · ${esc(x.status)}<small>${esc(x.reason)} · ${esc(x.by)} · ${fmtDT(x.at)}</small></li>`).join('')}</ul>` : ''}
+   <p class="muted" style="font-size:12.5px">Paid ${inr(q.paid)} (online ${inr(r.refund.online)}) · refunded ${inr(q.refunded)} · can refund up to ${inr(q.refundable)}.${rule ? ' Policy suggests ' + inr(q.suggested) + ': ' + esc(rule) + (q.advanceRefundable ? '' : ', advance kept') + '.' : ''}</p>
+   ${canRf ? `<form id="rff" class="fg">${fld('Refund amount (₹)', 'amount', q.suggested || '', 'number', `min="1" max="${q.refundable}" required`)}${sel('How', 'mode', [['online', 'Back to the card / UPI (online payments)'], ['manual', 'Returned another way (record only)']], r.refund.online ? 'online' : 'manual')}${fld('Reason', 'reason', '', 'text', 'required maxlength="300" placeholder="e.g. Cancelled 20 days before — 50% as per policy"')}${fld('Bank / UPI reference (record only)', 'reference', '', 'text', 'maxlength="80"')}${!b.cancelled ? `<label class="chk full"><input type="checkbox" name="cancel"> Also cancel this booking</label>` : ''}<div class="full acts"><button class="btn d" type="submit">${ic('rupee')} Refund</button></div></form>` : ''}`;
+  const f = $('#rff', box); if (f) f.onsubmit = async e => { e.preventDefault(); const d = formData(f); if (!(+d.amount > 0)) return toast('Enter the amount', true);
+    if (!confirmInline(f.querySelector('button[type=submit]'))) return;
+    try { await http('POST', `payments/booking/${encodeURIComponent(b.id)}/refund`, { ...d, amount: +d.amount, how: d.mode === 'manual' ? 'Bank transfer' : '' }); toast('Refund recorded'); refresh(); } catch (err) { fail(err); } };
+}
+
+PAGES.unpaid = async () => {
+  let r; try { r = await http('GET', 'payments/unpaid'); } catch (e) { $('#page').innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  const f = F.unpaid || (F.unpaid = { tab: 'window' }), s = r.settings, w = can('bookings', 'w');
+  const draw = () => {
+    const tabs = [['window', 'Call now', r.rows.filter(x => x.inWindow)], ['overdue', 'Overdue', r.rows.filter(x => x.overdue)], ['all', 'All upcoming', r.rows]];
+    const rows = (tabs.find(t => t[0] === f.tab) || tabs[0])[2];
+    $('#page').innerHTML = `<div class="notice" style="margin-bottom:14px">${ic('phone')} The balance link goes out <b>${s.balanceLinkDays} days</b> before departure, a reminder every <b>${s.reminderDays} day(s)</b>, and the balance is due <b>${s.balanceDueDays} days</b> before. ${s.autoCancel ? 'After that the booking is <b>cancelled automatically, without refund</b>.' : 'Auto-cancel is off.'} Payments: <b>${r.mode === 'test' ? 'test mode' : 'Razorpay live'}</b>.</div>
+     <div class="toolbar"><div class="tabs" role="group" aria-label="Which bookings">${tabs.map(([k, l, x]) => `<button aria-pressed="${f.tab === k}" data-tab="${k}">${l}<small class="num">${x.length}</small></button>`).join('')}</div><span class="sp"></span>${ME.role === 'admin' ? `<button class="btn g sm" id="runtl">${ic('clock')} Run timeline now</button>` : ''}</div>
+     ${rows.length ? `<div class="rows">${rows.map(x => `<div class="card" style="padding:12px 14px;margin-bottom:10px" data-row="${esc(x.id)}">
+       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline"><a href="#/bookings/${esc(x.id)}"><b class="num">${esc(x.id)}</b></a><b>${esc(x.name)}</b><span class="num">${esc(x.phone)}</span><span class="muted">${esc(pkgTitle(x.pkg, x.pkgTitle))} · ${fmtD(x.date)} (${x.days} days)</span><span class="sp" style="flex:1"></span><b class="num" style="color:var(--red)">${inr(x.balance)}</b><small class="muted num">of ${inr(x.total)}</small></div>
+       <div class="muted" style="font-size:12.5px;margin-top:4px">Link ${x.linkAt ? 'sent ' + fmtDT(x.linkAt) : 'goes on ' + fmtD(x.linkDay)} · due ${fmtD(x.due)}${x.overdue ? ' · <b style="color:var(--red)">overdue</b>' : ''}${x.reminderAt ? ' · last reminder ' + fmtDT(x.reminderAt) : ''}${x.partner ? ` · Trip Partner pair: ${x.partner.payerIsMe ? 'pays for both' : 'partner pays'}${x.partner.fallbackAt ? ' (fell back to own payment)' : ' until ' + fmtD(x.partner.fallback)}` : ''}</div>
+       ${x.calls.length ? `<ul class="tl" style="margin:6px 0 0">${x.calls.map(n => `<li>${esc(n.text)}<small>${esc(n.by)} · ${fmtDT(n.at)}</small></li>`).join('')}</ul>` : ''}
+       <div class="acts" style="margin-top:8px"><a class="btn g sm" href="tel:+91${digits(x.phone)}">${ic('phone')} Call</a><a class="btn wa sm" target="_blank" rel="noopener" href="${wa(x.phone, `Hi ${x.name.split(' ')[0]}, a gentle reminder: the balance ${inr(x.balance)} for your TripPartner booking ${x.id} (${fmtD(x.date)}) is due by ${fmtD(x.due)}. Pay online here: ${payLink(x.id)}`)}">${ic('wa')} WhatsApp</a>
+        ${w ? `<form class="acts" data-call="${esc(x.id)}" style="flex:1;flex-wrap:nowrap;min-width:260px"><input name="text" placeholder="Call note — e.g. Will pay tonight" aria-label="Call note for ${esc(x.id)}"><button class="btn g sm" type="submit">Save note</button></form>` : ''}</div></div>`).join('')}</div>` : `<p class="muted">${f.tab === 'window' ? 'Nobody to call right now. 🎉' : 'Nothing here.'}</p>`}`;
+    const pg = $('#page');
+    $$('[data-tab]', pg).forEach(b => b.onclick = () => { f.tab = b.dataset.tab; draw(); });
+    $$('[data-call]', pg).forEach(fm => fm.onsubmit = async e => { e.preventDefault(); const t = fm.text.value.trim(); if (!t) return;
+      try { const bk = await api.get('bookings', fm.dataset.call); await api.update('bookings', bk.id, { staffNotes: [...(bk.staffNotes || []), { at: new Date().toISOString(), by: ME.name, text: '📞 ' + t }] }); toast('Call note saved'); PAGES.unpaid(); } catch (err) { fail(err); } });
+    const rt = $('#runtl'); if (rt) rt.onclick = async () => { try { const x = await http('POST', 'payments/run-timeline'); toast(`Links ${x.links} · reminders ${x.reminders} · cancelled ${x.cancelled} · fallbacks ${x.fallbacks}`); PAGES.unpaid(); } catch (err) { fail(err); } };
+  };
+  draw();
+};
+
 PAGES.proofs = async id => {
   await load('bookings');
   const draw = () => {
@@ -681,11 +881,16 @@ async function proofDrawer(ref, pid, redraw, back) {
 /* =====================================================================
    Departures
    ===================================================================== */
+/* Trip Captains (staff with the captain role) for the departure form and lists */
+let CAPS = null;
+const loadCaps = async () => { if (CAPS) return CAPS; try { CAPS = MODE === 'live' && can('departures', 'w') ? await http('GET', 'ops/captains') : []; } catch (e) { CAPS = []; } return CAPS; };
+const capName = v => { const c = (CAPS || []).find(x => x.id === v); return c ? c.name : v || ''; };
+
 PAGES.departures = async id => {
-  await load('departures', 'bookings');
+  await Promise.all([load('departures', 'bookings'), loadCaps()]);
   const draw = () => {
     const f = F.deps, t = today(), s = f.q.toLowerCase();
-    const base = DATA.departures.filter(d => !s || pkgTitle(d.pkg, d.pkgTitle).toLowerCase().includes(s) || String(d.captain || '').toLowerCase().includes(s));
+    const base = DATA.departures.filter(d => !s || pkgTitle(d.pkg, d.pkgTitle).toLowerCase().includes(s) || capName(d.captain).toLowerCase().includes(s));
     const rows = (f.tab === 'upcoming' ? base.filter(d => d.date >= t && d.status !== 'Cancelled') : f.tab === 'past' ? base.filter(d => d.date < t) : f.tab === 'cx' ? base.filter(d => d.status === 'Cancelled') : base).slice().sort((a, b) => f.tab === 'past' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
     const up = base.filter(d => d.date >= t && d.status !== 'Cancelled'), seats = up.reduce((a, d) => a + (+d.seats || 0), 0), bk = up.reduce((a, d) => a + depTaken(d), 0);
     const fromP = r => { const v = Object.values(r.prices || {}); return v.length ? Math.min(...v) : 0; };
@@ -699,7 +904,7 @@ PAGES.departures = async id => {
        { k: 'fill', label: 'Seats', sort: r => r.seats ? depTaken(r) / r.seats : 0, html: r => { const tk = depTaken(r), f2 = r.seats ? tk / r.seats : 0; return `<div style="display:flex;gap:8px;align-items:center"><span class="meter ${f2 >= .75 ? 'hi' : ''}" style="width:90px"><i style="width:${Math.min(100, Math.round(f2 * 100))}%"></i></span><span class="num">${tk}/${r.seats}</span></div><small>${r.held != null ? `${r.held} online · ${+r.booked || 0} offline · ${r.left} left` : `${+r.booked || 0} booked`}</small>`; } },
        { k: 'status', label: 'Status', sort: depState, html: r => `${chip(depState(r))}${r.cutoffOn && r.date >= t ? `<small>Booking closes ${fmtD(r.cutoffOn)}</small>` : ''}` },
        { k: 'partner', label: 'Trip Partner', sort: r => (r.partnerOn ? 1 : 0), html: r => `${r.partnerOn ? `<span class="st ok">${ic('users')}On</span>` : '<span class="st">Off</span>'}<small>${r.partner === 'on' || r.partner === 'off' ? 'set on this departure' : 'package default'}</small>` },
-       { k: 'captain', label: 'Trip captain', sort: true, html: r => esc(r.captain) || '<span class="muted">Not assigned</span>' }] })}
+       { k: 'captain', label: 'Trip captain', sort: r => capName(r.captain), html: r => esc(capName(r.captain)) || '<span class="muted">Not assigned</span>' }] })}
      <p class="muted" style="font-size:12.5px">Website bookings take seats automatically (a booking without payment holds its seats for the time set in Site settings → Bookings &amp; seats). “Sold offline” is for seats sold by phone, walk-in or agents. A package with open departures is booked only on its departures.</p>`;
     const pg = $('#page');
     $$('[data-tab]', pg).forEach(b => b.onclick = () => { f.tab = b.dataset.tab; draw(); });
@@ -717,14 +922,41 @@ function csvLocal(name, rows) {
   const blob = new Blob(['﻿' + [keys.join(','), ...rows.map(r => keys.map(k => e(r[k])).join(','))].join('\n')], { type: 'text/csv' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.csv`; document.body.appendChild(a); a.click(); a.remove();
 }
-function depDrawer(id, redraw) {
-  const d = id ? DATA.departures.find(x => x.id === id) : { pkg: '', date: addDays(today(), 30), end: '', seats: 20, booked: 0, status: 'Open', captain: '', note: '', partner: 'inherit', cutoff: '' };
+/* days from a to b (YYYY-MM-DD) */
+const dayGap = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 864e5);
+/* a copy of a departure for "Duplicate": same package, prices, seats, Trip Partner, captain and note; new dates (one week
+   later, or the next week from today), the same trip length and booking cut-off gap; no bookings */
+function depCopy(s) {
+  let date = addDays(s.date, 7); while (date <= today()) date = addDays(date, 7);
+  const c = { pkg: s.pkg, pkgTitle: s.pkgTitle, date, seats: +s.seats || 0, booked: 0, status: 'Open', captain: s.captain || '', note: s.note || '', partner: s.partner || 'inherit', pickup: s.pickup || '', packing: s.packing || '',
+    end: s.end ? addDays(date, dayGap(s.date, s.end)) : '', cutoff: s.cutoff ? addDays(date, dayGap(s.date, s.cutoff)) : '' };
+  for (const [, , k] of SHARING) if (s[k]) c[k] = s[k];
+  return c;
+}
+/* sold-out waitlist of a departure (inside its drawer) */
+async function depWaitlist(id, box, w) {
+  if (!box) return;
+  let list = []; try { list = await http('GET', 'waitlist/' + encodeURIComponent(id)); } catch (e) { return; }
+  if (!list.length) { box.innerHTML = ''; return; }
+  const waiting = list.filter(x => x.status === 'Waiting').length;
+  box.innerHTML = `<div class="card" style="padding:12px 14px;margin:6px 0 12px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${ic('users')} Waitlist</b><span class="muted">${waiting} waiting · ${list.length - waiting} already told</span><span style="flex:1"></span>
+    ${w ? `<button class="btn g sm" type="button" id="wlsend">Tell ${waiting ? 'them' : 'everyone again'}: a seat is free</button>` : ''}</div>
+    <div class="rows" style="margin-top:6px">${list.map(x => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)"><span class="sp" style="flex:1"><b>${esc(x.name)}</b> <span class="muted">· ${x.seats} seat${x.seats > 1 ? 's' : ''}</span><small>${x.phone ? `<a class="num" href="tel:+91${digits(x.phone)}">${esc(x.phone)}</a>` : ''}${x.phone && x.email ? ' · ' : ''}${esc(x.email || '')} · joined ${ago(x.created)}</small></span>
+      ${x.status === 'Waiting' ? chip('Waiting') : `<span class="st ok" title="${esc(fmtDT(x.notifiedAt))}">Told</span>`}${w ? `<button class="btn g sm" type="button" data-wlrm="${x.id}" title="Remove">×</button>` : ''}</div>`).join('')}</div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">Everyone waiting is told automatically when a booking on this date is cancelled or you raise the seats. Seats go to whoever books first.</p></div>`;
+  const sb = $('#wlsend', box); if (sb) sb.onclick = async () => { try { const r = await http('POST', `waitlist/${encodeURIComponent(id)}/notify`, { again: !waiting }); toast(`Message sent to ${r.sent}`); depWaitlist(id, box, w); } catch (e) { fail(e); } };
+  $$('[data-wlrm]', box).forEach(b => b.onclick = async () => { if (!confirmInline(b)) return; try { await http('DELETE', 'waitlist/entry/' + b.dataset.wlrm); depWaitlist(id, box, w); } catch (e) { fail(e); } });
+}
+function depDrawer(id, redraw, src) {
+  const copy = !id && src ? src : null;
+  const d = id ? DATA.departures.find(x => x.id === id) : copy ? depCopy(copy) : { pkg: '', date: addDays(today(), 30), end: '', seats: 20, booked: 0, status: 'Open', captain: '', note: '', partner: 'inherit', cutoff: '' };
   if (!d) return fail(new Error('Departure not found'));
   const w = can('departures', 'w'), dis = w ? '' : 'disabled';
   const bks = id ? (DATA.bookings || []).filter(b => b.dep === id) : [], live = bks.filter(b => !b.cancelled);
   const P0 = PK(d.pkg), pDef = p => (p ? (p.pa ? 'On' : 'Off') : '—');
   dwClose = () => setHash('#/departures');
-  openDrawer(id ? 'Departure · ' + pkgTitle(d.pkg, d.pkgTitle) : 'Add departure', `
+  openDrawer(id ? 'Departure · ' + pkgTitle(d.pkg, d.pkgTitle) : copy ? 'Duplicate departure' : 'Add departure', `
+   ${copy ? `<p class="notice" style="background:var(--blue-soft);margin:0 0 14px">${ic('cal')} Copy of <b>${esc(pkgTitle(copy.pkg, copy.pkgTitle))}</b> · ${esc(depLabel(copy))}. Prices, seats, Trip Partner, captain and note are copied — set the new dates and save. Bookings are not copied.</p>` : ''}
    ${id && d.held != null ? `<div class="money"><div><small>Seats taken</small><b class="num">${depTaken(d)}/${d.seats}</b></div><div><small>Left</small><b class="num" style="color:${d.left ? 'var(--green)' : 'var(--red)'}">${d.left}</b></div><div><small>On the website</small><b>${chip(depState(d))}</b></div></div>` : ''}
    <form id="df" class="fg">
     <label class="fld full"><span>Package *</span><select name="pkg" required ${dis} ${live.length ? 'disabled title="Move or cancel its bookings before changing the package"' : ''}><option value="">Choose a package</option>${CAT.packages.map(p => `<option value="${esc(p.id)}" ${p.id === d.pkg ? 'selected' : ''}>${esc(p.title)} · ${p.n}N · ${inr(p.price)}</option>`).join('')}</select></label>
@@ -735,16 +967,31 @@ function depDrawer(id, redraw) {
     ${SHARING.map(([k, l, field]) => fld(`${l} (₹)`, field, d[field] || '', 'number', `min="0" step="1" placeholder="${k === 'double' ? (P0 ? inr(P0.price) + ' (package)' : 'Package price') : 'Not offered'}" data-sh="${k}" ${dis}`)).join('')}
     <div class="full sect"><h4>Trip Partner</h4></div>
     ${sel('Trip Partner on this departure', 'partner', [['inherit', `Same as package (${pDef(P0)})`], ['on', 'On — solo travellers can look for a partner'], ['off', 'Off']], d.partner || 'inherit', dis + ' id="dpart"')}
-    ${fld('Trip captain', 'captain', d.captain, 'text', dis)}${fld('Meeting point / note', 'note', d.note, 'text', 'class="full" ' + dis)}
-    ${w ? `<div class="full acts"><button class="btn" type="submit">${id ? 'Save' : 'Add departure'}</button>${id && can('departures', 'd') ? `<button class="btn d" type="button" id="del" ${live.length ? 'disabled title="This departure has bookings"' : ''}>Delete</button>` : ''}</div>` : ''}</form>
+    ${sel('Trip captain', 'captain', [['', 'Not assigned'], ...(CAPS || []).map(c => [c.id, c.name + (c.phone ? ' · ' + c.phone : '')]), ...(d.captain && !(CAPS || []).some(c => c.id === d.captain) ? [[d.captain, d.captain + ' (not a captain account)']] : [])], d.captain || '', dis + ' title="Staff with the Trip Captain role (Admin → Staff & roles)"')}${fld('Note', 'note', d.note, 'text', 'class="full" ' + dis)}
+    <div class="full sect"><h4>Trip day</h4><p class="muted" style="font-size:12.5px;margin:0">Sent to every traveller the day before departure, with the Trip Captain’s name and mobile.</p></div>
+    ${fld('Pickup point and time', 'pickup', d.pickup || '', 'text', 'class="full" maxlength="300" placeholder="e.g. Majnu ka Tilla, Delhi · 6:30 PM (reach by 6:00)" ' + dis)}
+    <label class="fld full"><span>What to carry (one item per line — blank = our general list)</span><textarea name="packing" rows="4" maxlength="1500" placeholder="Warm jacket and thermals&#10;Trekking shoes&#10;Original photo ID" ${dis}>${esc(d.packing || '')}</textarea></label>
+    ${copy ? `<div class="full sect"><h4>Repeat</h4><p class="muted" style="font-size:12.5px;margin:0">Create more copies in one go, e.g. every weekend. Each copy keeps the same trip length and booking cut-off.</p></div>
+    ${fld('How many departures to create', 'rep', 1, 'number', 'min="1" max="12" id="drep"')}${fld('Days between them', 'every', 7, 'number', 'min="1" max="90" id="devery"')}
+    <p class="full muted" id="dprev" style="font-size:12.5px;margin:0"></p>` : ''}
+    ${w ? `<div class="full acts"><button class="btn" type="submit">${id ? 'Save' : copy ? 'Create departure' : 'Add departure'}</button>${id && w ? `<button class="btn g" type="button" id="dup">${ic('plus')} Duplicate</button>` : ''}${id && can('departures', 'd') ? `<button class="btn d" type="button" id="del" ${live.length ? 'disabled title="This departure has bookings"' : ''}>Delete</button>` : ''}</div>` : ''}</form>
    ${id ? `<div class="sect"><h4>Travellers on this departure <span class="muted num">(${live.reduce((a, b) => a + (+b.ad || 0) + (+b.ch || 0), 0)} in ${live.length} booking${live.length === 1 ? '' : 's'})</span>${live.length ? ' <button class="btn g sm" type="button" id="mcsv" style="float:right">' + ic('dl') + ' CSV</button>' : ''}</h4>
+     <div id="dwait"></div>
      ${bks.length ? `<div class="rows">${bks.slice().sort((a, b) => (a.cancelled - b.cancelled) || String(a.created).localeCompare(String(b.created))).map(b => `<a href="#/bookings/${esc(b.id)}"><span class="sp"><b>${esc(b.name)}</b> <span class="num muted">${esc(b.id)}</span><small>${(+b.ad || 0) + (+b.ch || 0)} pax · ${esc(SHARING_LABEL[b.sharing] || b.sharing || '—')} · ${esc(b.phone)}${(+b.total || 0) - paid(b) > 0 ? ' · balance ' + inr((+b.total || 0) - paid(b)) : ' · paid'}</small></span>${b.cancelled ? chip('Cancelled') : holdChip(b) || stageChip(b)}</a>`).join('')}</div>` : '<p class="muted" style="font-size:13px">No bookings yet.</p>'}</div>` : ''}`, root => {
-    const f = $('#df', root), nights = () => (PK(f.pkg.value) || {}).n;
-    let autoEnd = !d.end || (P0 && d.date && d.end === addDays(d.date, P0.n));
+    const f = $('#df', root), len = copy && copy.end ? dayGap(copy.date, copy.end) : null, nights = () => (len != null && f.pkg.value === copy.pkg ? len : (PK(f.pkg.value) || {}).n);
+    let autoEnd = !d.end || (P0 && d.date && d.end === addDays(d.date, P0.n)) || len != null;
+    const cutGap = copy && copy.cutoff ? dayGap(copy.date, copy.cutoff) : null; let autoCut = cutGap != null;
     const syncEnd = () => { const n = nights(); if (autoEnd && f.date.value && n != null) f.end.value = addDays(f.date.value, n); };
     const syncPkg = () => { const p = PK(f.pkg.value); f.pDouble.placeholder = p ? inr(p.price) + ' (package)' : 'Package price'; $('#dpart', root).options[0].textContent = `Same as package (${pDef(p)})`; syncEnd(); };
-    f.pkg.onchange = syncPkg; f.date.oninput = syncEnd; f.end.oninput = () => { autoEnd = !f.end.value; };
-    if (!id) syncEnd();
+    const reps = () => (copy ? Math.min(12, Math.max(1, +f.rep.value || 1)) : 1), every = () => (copy ? Math.min(90, Math.max(1, +f.every.value || 7)) : 7);
+    const preview = () => { const p = $('#dprev', root); if (!p) return; const n = reps(); p.innerHTML = f.date.value ? `Will create ${n} departure${n === 1 ? '' : 's'}: ${Array.from({ length: n }, (_, i) => esc(fmtD(addDays(f.date.value, i * every())))).join(', ')}` : '';
+      const b = $('button[type=submit]', f); if (b) b.textContent = n > 1 ? `Create ${n} departures` : 'Create departure'; };
+    const onDate = () => { syncEnd(); if (autoCut && f.date.value) f.cutoff.value = addDays(f.date.value, cutGap); preview(); };
+    f.pkg.onchange = syncPkg; f.date.oninput = onDate; f.end.oninput = () => { autoEnd = !f.end.value; }; f.cutoff.oninput = () => { autoCut = false; };
+    if (copy) { f.rep.oninput = preview; f.every.oninput = preview; preview(); }
+    if (!id && !copy) syncEnd();
+    const dup = $('#dup', root); if (dup) dup.onclick = () => { closeDrawer(); setHash('#/departures'); depDrawer(null, redraw, d); };
+    if (id && MODE === 'live') depWaitlist(id, $('#dwait', root), w);
     f.onsubmit = async e => {
       e.preventDefault(); const x = formData(f);
       if (live.length) x.pkg = d.pkg;
@@ -753,6 +1000,16 @@ function depDrawer(id, redraw) {
       if (x.cutoff && x.cutoff > x.date) return toast('Booking must close on or before the start date', true);
       if (+x.seats && +x.booked > +x.seats) return toast('Seats sold offline cannot be more than the total seats', true);
       x.pkgTitle = pkgTitle(x.pkg);
+      if (copy) {
+        const n = reps(), gap = every(); delete x.rep; delete x.every;
+        const list = Array.from({ length: n }, (_, i) => ({ ...x, date: addDays(x.date, i * gap), end: x.end ? addDays(x.end, i * gap) : '', cutoff: x.cutoff ? addDays(x.cutoff, i * gap) : '' }));
+        const clash = list.filter(c => DATA.departures.some(o => o.pkg === c.pkg && o.date === c.date && o.status !== 'Cancelled'));
+        if (clash.length && !confirm(`This package already has a departure on ${clash.map(c => fmtD(c.date)).join(', ')}. Create ${n > 1 ? 'them' : 'it'} anyway?`)) return;
+        const btn = $('button[type=submit]', f); btn.disabled = true; let made = 0;
+        try { for (const c of list) { await api.create('departures', c); made++; } toast(made > 1 ? `${made} departures created` : 'Departure created'); closeDrawer(); }
+        catch (err) { fail(err); if (made) toast(`${made} of ${n} created before the error`, true); btn.disabled = false; }
+        await load('departures'); redraw(); return;
+      }
       try { id ? await api.update('departures', id, x) : await api.create('departures', x); toast(id ? 'Departure saved' : 'Departure added'); closeDrawer(); await load('departures'); redraw(); } catch (err) { fail(err); }
     };
     const del = $('#del', root); if (del) del.onclick = async () => { if (!confirmInline(del)) return; try { await api.remove('departures', id); toast('Departure deleted'); closeDrawer(); await load('departures'); redraw(); } catch (err) { fail(err); } };
@@ -873,7 +1130,7 @@ PAGES.reviews = async () => {
    ===================================================================== */
 PAGES.staff = async () => {
   await load('staff');
-  const ROLE = { admin: 'Admin — everything, incl. staff & settings', sales: 'Sales — leads & bookings', ops: 'Operations — bookings, departures, packages, Trip Partner, coupons, reviews' };
+  const ROLE = { admin: 'Admin — everything, incl. staff & settings', sales: 'Sales — leads, bookings, unpaid balances & reminder calls', ops: 'Operations — bookings, departures, packages, Trip Partner, rooms, coupons, reviews', manager: 'Trip Manager — trips, bookings & room allotment of the packages assigned to them', captain: 'Trip Captain — only their own trips: travellers, rooms, check-in (ID documents only if allowed)' };
   const draw = () => {
     $('#page').innerHTML = `<div class="g2e">${Object.entries(ROLE).map(([k, v]) => `<div class="card" style="padding:12px 16px"><b style="text-transform:capitalize">${k}</b><p class="muted" style="margin:2px 0 0;font-size:13px">${v.split('— ')[1]}</p></div>`).join('')}</div>
      <div class="toolbar"><span class="sp"></span>${can('staff', 'w') ? `<button class="btn" id="add">${ic('plus')} Add staff</button>` : ''}</div>
@@ -888,9 +1145,16 @@ PAGES.staff = async () => {
     const s = id ? DATA.staff.find(x => x.id === id) : { name: '', email: '', role: 'sales', phone: '', active: true };
     openDrawer(id ? s.name : 'Add staff member', `<form id="sf" class="fg">${fld('Full name *', 'name', s.name, 'text', 'required')}${fld('Email (login) *', 'email', s.email, 'email', `required ${id ? 'readonly' : ''}`)}${sel('Role', 'role', Object.entries(ROLE).map(([k, v]) => [k, v.split(' —')[0]]), s.role)}${fld('Phone', 'phone', s.phone)}
       ${fld(id ? 'Reset password (leave blank to keep)' : 'Temporary password * (8+ characters)', 'password', '', 'password', `autocomplete="new-password" ${id ? '' : 'required minlength="8"'}`)}${id ? `<div class="full">${chk('Account active (can log in)', 'active', s.active)}</div>` : ''}
+      <div class="full" id="sx-pkgs" ${s.role === 'manager' ? '' : 'hidden'}><span class="muted" style="font-size:12.5px">Packages this Trip Manager looks after — their trips, bookings and rooms. None ticked = every package.</span>
+       <input type="search" id="sx-q" placeholder="Filter packages…" aria-label="Filter packages" style="margin:6px 0">
+       <div style="display:grid;gap:4px;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px">${CAT.packages.slice().sort((a, b) => ((s.pkgs || []).includes(b.id) - (s.pkgs || []).includes(a.id)) || a.title.localeCompare(b.title)).map(p => `<label class="chk" data-pt="${esc(p.title.toLowerCase())}"><input type="checkbox" data-pkg="${esc(p.id)}" ${(s.pkgs || []).includes(p.id) ? 'checked' : ''}> ${esc(p.title)}</label>`).join('')}</div></div>
+      <div class="full" id="sx-ids" ${s.role === 'captain' ? '' : 'hidden'}>${chk('Can see travellers’ ID documents on their own trips', 'seeIds', !!s.seeIds)}<p class="muted" style="font-size:12.5px;margin:4px 0 0">Assign the captain to a departure in Departures → Trip captain.</p></div>
       <div class="full acts"><button class="btn" type="submit">Save</button>${id && id !== ME.id ? '<button type="button" class="btn d" id="del">Delete</button>' : ''}</div></form>`, root => {
       const f = $('#sf', root);
+      f.role.onchange = () => { $('#sx-pkgs', root).hidden = f.role.value !== 'manager'; $('#sx-ids', root).hidden = f.role.value !== 'captain'; };
+      $('#sx-q', root).oninput = e => { const q = e.target.value.trim().toLowerCase(); $$('[data-pt]', root).forEach(l => { l.hidden = !!q && !l.dataset.pt.includes(q); }); };
       f.onsubmit = async e => { e.preventDefault(); const x = formData(f); if (!x.password) delete x.password; if (id) delete x.email;
+        x.pkgs = x.role === 'manager' ? $$('[data-pkg]', root).filter(c => c.checked).map(c => c.dataset.pkg) : []; if (x.role !== 'captain') x.seeIds = false;
         try { id ? await api.update('staff', id, x) : await api.create('staff', x); toast('Staff saved'); closeDrawer(); await load('staff'); draw(); } catch (err) { fail(err); } };
       const del = $('#del', root); if (del) del.onclick = async () => { if (!confirmInline(del)) return; try { await api.remove('staff', id); toast('Staff removed'); closeDrawer(); await load('staff'); draw(); } catch (err) { fail(err); } };
     });
@@ -918,17 +1182,86 @@ PAGES.settings = async () => {
     ${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save settings</button></div>' : ''}
     ${String(s.phone || '').includes('00000') ? `<p class="notice" style="margin-top:12px;background:var(--amber-soft)">${ic('alert')} The phone and WhatsApp numbers are still placeholders. Add your real numbers before going live.</p>` : ''}</form>
    <div style="display:grid;gap:18px;align-content:start">
-    <form class="card" id="bs"><h3>${ic('cal')} Bookings &amp; seats</h3><div class="fg">${fld('Advance at booking (%)', 'advancePct', s.advancePct ?? 20, 'number', 'min="1" max="100" ' + dis)}${fld('Hold seats without payment (minutes)', 'holdMinutes', s.holdMinutes ?? 60, 'number', 'min="5" max="10080" ' + dis)}${fld('Close bookings (days before departure)', 'bookCloseDays', s.bookCloseDays ?? 2, 'number', 'min="0" max="60" ' + dis)}${fld('GST on trips (%)', 'gstPct', s.gstPct ?? 5, 'number', 'min="0" max="28" ' + dis)}</div><p class="muted" style="font-size:12.5px">A website booking on a departure keeps its seats for the hold time; once the customer sends a payment proof (or you record a payment) the seats stay booked until the booking is cancelled. A departure’s own “Booking closes on” date overrides the days-before rule.</p>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
-    <form class="card" id="nf"><h3>${ic('mail')} Notifications</h3><p class="muted" style="font-size:12.5px;margin-top:0">Customers get an email (and WhatsApp, when turned on) for their booking, payments, stage changes and login codes. Staff alerts (new booking, enquiry, payment proof) go to the address below. Every message is listed under Admin → Notifications.</p><div class="fg">${fld('Staff alert email', 'notifyEmail', s.notifyEmail || '', 'email', `placeholder="${esc(s.email || 'bookings@yourdomain.com')}" ` + dis)}</div><div style="margin-top:10px">${chk('Send WhatsApp messages to customers (needs the WhatsApp API keys on the server; until then messages are skipped)', 'waEnabled', !!s.waEnabled)}</div>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
+    <form class="card" id="bs"><h3>${ic('cal')} Bookings &amp; seats</h3><div class="fg">${fld('Advance at booking (%)', 'advancePct', s.advancePct ?? 20, 'number', 'min="1" max="100" ' + dis)}${fld('Hold seats without payment (minutes)', 'holdMinutes', s.holdMinutes ?? 60, 'number', 'min="5" max="10080" ' + dis)}${fld('Close bookings (days before departure)', 'bookCloseDays', s.bookCloseDays ?? 2, 'number', 'min="0" max="60" ' + dis)}${fld('GST on trips (%)', 'gstPct', s.gstPct ?? 5, 'number', 'min="0" max="28" ' + dis)}</div><p class="muted" style="font-size:12.5px">A website booking on a departure keeps its seats for the hold time; once the customer sends a payment proof (or you record a payment) the seats stay booked until the booking is cancelled. A departure’s own “Booking closes on” date overrides the days-before rule.</p>
+     <h4 style="margin:14px 0 6px">Online payment &amp; balance</h4><div class="fg">${fld('Send balance link (days before departure)', 'balanceLinkDays', s.balanceLinkDays ?? 7, 'number', 'min="1" max="90" ' + dis)}${fld('Balance due (days before departure)', 'balanceDueDays', s.balanceDueDays ?? 2, 'number', 'min="0" max="60" ' + dis)}${fld('Reminder every (days)', 'reminderDays', s.reminderDays ?? 1, 'number', 'min="1" max="14" ' + dis)}${fld('Pay-for-both closes (days before departure)', 'partnerFallbackDays', s.partnerFallbackDays ?? 4, 'number', 'min="0" max="60" ' + dis)}</div>
+     <div style="display:grid;gap:6px;margin-top:10px">${chk('Let customers pay the full amount at booking', 'allowFull', s.allowFull == null ? true : !!s.allowFull)}${chk('Auto-cancel when the balance is not paid by the due day (no refund)', 'autoCancel', s.autoCancel == null ? true : !!s.autoCancel)}${chk('Advance is refundable', 'advanceRefundable', !!s.advanceRefundable)}</div>
+     <h4 style="margin:14px 0 6px">Cancellation refunds</h4><p class="muted" style="font-size:12.5px;margin-top:0">Refund % of the amount paid${s.advanceRefundable ? '' : ' above the advance'}, when cancelled at least this many days before departure. Used as the suggestion in the booking’s refund form.</p>
+     <div id="crules" style="display:grid;gap:6px">${(Array.isArray(s.cancelRules) && s.cancelRules.length ? s.cancelRules : [{ days: '', pct: '' }]).map(r => `<div class="acts" data-cr style="flex-wrap:nowrap"><input type="number" min="0" max="365" placeholder="Days before" value="${esc(r.days)}" data-k="days" aria-label="Days before departure" ${dis}><input type="number" min="0" max="100" placeholder="Refund %" value="${esc(r.pct)}" data-k="pct" aria-label="Refund percent" ${dis}>${w ? '<button type="button" class="btn g sm" data-crx>Remove</button>' : ''}</div>`).join('')}</div>
+     ${w ? '<button type="button" class="btn g sm" id="cradd" style="margin-top:6px">Add rule</button><div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
+    <form class="card" id="nf"><h3>${ic('mail')} Notifications</h3><p class="muted" style="font-size:12.5px;margin-top:0">Customers get an email (and WhatsApp, when turned on) for their booking, payments, stage changes and login codes. Staff alerts (new booking, enquiry, payment proof) go to the address below. Every message is listed under Admin → Notifications.</p><div class="fg">${fld('Staff alert email', 'notifyEmail', s.notifyEmail || '', 'email', `placeholder="${esc(s.email || 'bookings@yourdomain.com')}" ` + dis)}</div><div style="margin-top:10px">${chk('Send WhatsApp messages to customers (needs the WhatsApp keys in Payment &amp; email setup; until then messages are skipped)', 'waEnabled', !!s.waEnabled)}</div>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
     <form class="card" id="pw"><h3>${ic('shield')} My password</h3><div class="fg">${fld('Current password', 'current', '', 'password', 'autocomplete="current-password" required')}${fld('New password (8+ characters)', 'next', '', 'password', 'autocomplete="new-password" required minlength="8"')}</div><div class="acts" style="margin-top:12px"><button class="btn g" type="submit">Change password</button></div></form>
     <div class="card"><h3>${ic('gear')} Connect the website</h3><p class="muted" style="font-size:13px;margin-top:0">In the website’s <code>src/data.js</code>, set the backend address and rebuild. Enquiries, bookings, partner profiles and coupons will then flow into this dashboard, and prices, departures and the announcement here will show on the site.</p>
      <pre style="background:var(--surface-2);padding:10px;border-radius:10px;overflow:auto;font-size:12.5px">CONFIG.api = '${esc(siteURL)}/api/public';</pre>
      <p class="muted" style="font-size:12.5px;margin:0">Status: ${MODE === 'live' ? '<span class="st ok">' + ic('check') + 'Backend connected</span>' : '<span class="st warn">' + ic('clock') + 'Demo mode — no backend</span>'}</p></div>
    </div></div>`;
   const sf = $('#sf'); if (w) sf.onsubmit = async e => { e.preventDefault(); const x = formData(sf); x.whatsapp = x.whatsapp.replace(/\D/g, ''); if (x.bankIfsc) x.bankIfsc = x.bankIfsc.toUpperCase(); if (x.payUpi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(x.payUpi)) return toast('UPI ID looks wrong — it should look like name@bank', true); try { await api.update('settings', 'site', x); toast('Settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
-  const bs = $('#bs'); if (w) bs.onsubmit = async e => { e.preventDefault(); const x = formData(bs); for (const k of ['advancePct', 'holdMinutes', 'bookCloseDays', 'gstPct']) if (x[k] === '') return toast('Fill in every number', true); if (!(x.advancePct >= 1 && x.advancePct <= 100)) return toast('Advance must be 1–100%', true); try { await api.update('settings', 'site', x); toast('Booking settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
+  const bs = $('#bs'), crBox = $('#crules');
+  const crBind = () => $$('[data-crx]', crBox).forEach(b => b.onclick = () => { b.closest('[data-cr]').remove(); });
+  if (w) { crBind(); $('#cradd').onclick = () => { crBox.insertAdjacentHTML('beforeend', '<div class="acts" data-cr style="flex-wrap:nowrap"><input type="number" min="0" max="365" placeholder="Days before" data-k="days" aria-label="Days before departure"><input type="number" min="0" max="100" placeholder="Refund %" data-k="pct" aria-label="Refund percent"><button type="button" class="btn g sm" data-crx>Remove</button></div>'); crBind(); }; }
+  if (w) bs.onsubmit = async e => { e.preventDefault(); const x = formData(bs); for (const k of ['advancePct', 'holdMinutes', 'bookCloseDays', 'gstPct', 'balanceLinkDays', 'balanceDueDays', 'reminderDays', 'partnerFallbackDays']) if (x[k] === '') return toast('Fill in every number', true); if (!(x.advancePct >= 1 && x.advancePct <= 100)) return toast('Advance must be 1–100%', true);
+    if (x.balanceDueDays >= x.balanceLinkDays) return toast('The balance link must go out before the due day', true);
+    const rules = []; for (const row of $$('[data-cr]', crBox)) { const d = $('[data-k="days"]', row).value, p = $('[data-k="pct"]', row).value; if (d === '' && p === '') continue; if (d === '' || p === '' || +p < 0 || +p > 100) return toast('Each refund rule needs days and a 0–100 %', true); rules.push({ days: +d, pct: +p }); }
+    delete x.days; delete x.pct; x.cancelRules = rules.sort((a, b) => b.days - a.days); try { await api.update('settings', 'site', x); toast('Booking settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
   const nf = $('#nf'); if (w) nf.onsubmit = async e => { e.preventDefault(); const x = formData(nf); if (x.notifyEmail && !/^\S+@\S+\.\S+$/.test(x.notifyEmail)) return toast('Staff alert email looks wrong', true); try { await api.update('settings', 'site', x); toast('Notification settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
   $('#pw').onsubmit = async e => { e.preventDefault(); const x = formData(e.target); try { await http('POST', 'auth/password', x); toast('Password changed'); e.target.reset(); } catch (err) { fail(err); } };
+};
+
+/* =====================================================================
+   Payment & email setup (admin only): Razorpay, SMTP email, WhatsApp keys and test mode.
+   Saved on the server (secrets encrypted, never shown again); a blank field falls back to the server .env.
+   ===================================================================== */
+PAGES.integrations = async () => {
+  if (MODE === 'demo') { $('#page').innerHTML = `<div class="card"><h3>${ic('gear')} Payment &amp; email setup</h3><p class="muted">Needs the backend. Not available in demo mode.</p></div>`; return; }
+  const d = await http('GET', 'integrations');
+  const src = f => f.from === 'server' ? '<small class="muted"> · from server .env</small>' : f.from === 'dashboard' ? '<small class="muted"> · saved here</small>' : '';
+  const plain = (label, g, k, extra = '') => { const f = d[g][k]; return `<label class="fld"><span>${label}${src(f)}</span><input name="${g}.${k}" value="${esc(f.value)}" ${f.server ? `placeholder="${esc(f.server)}"` : ''} autocomplete="off" ${extra}></label>`; };
+  const secret = (label, g, k) => { const f = d[g][k]; return `<label class="fld"><span>${label}${src(f)}</span><input name="${g}.${k}" type="password" autocomplete="new-password" placeholder="${f.set ? 'Saved ' + esc(f.hint) + ' · blank = keep' : 'Not set'}">${f.from === 'dashboard' ? `<button type="button" class="btn g sm" data-clear="${g}.${k}" style="margin-top:4px;justify-self:start">Remove saved value</button>` : ''}</label>`; };
+  const chip = (ok, on, off) => `<span class="st ${ok ? 'ok' : 'warn'}">${ic(ok ? 'check' : 'pause')}${ok ? on : off}</span>`;
+  const st = d.status;
+  const save = async (body, msg) => { try { const r = await http('POST', 'integrations', body); toast(r.changed && r.changed.length ? msg : 'Nothing changed'); PAGES.integrations(); } catch (err) { fail(err); } };
+  const collect = form => { const o = {}; $$('input[name*="."]', form).forEach(el => { const [g, k] = el.name.split('.'); o[g] = o[g] || {}; if (el.type === 'password' && !el.value.trim()) return; o[g][k] = el.value.trim(); }); return o; };
+  const check = async (btn, what, body) => { const t = btn.innerHTML; btn.disabled = true; btn.textContent = 'Checking…'; try { const r = await http('POST', 'integrations/check/' + what, body); toast(r.message); } catch (err) { fail(err); } btn.disabled = false; btn.innerHTML = t; };
+  $('#page').innerHTML = `
+   ${d.testMode ? `<p class="notice" style="background:var(--blue-soft);margin:0 0 14px">${ic('alert')} <b>Test mode is on.</b> No money moves (the website shows a “Test payment — Success / Fail” box) and no email or WhatsApp is sent — every message waits in Admin → Notifications. Switch to Live when the keys below are saved and checked.</p>` : ''}
+   <div class="card" style="margin-bottom:14px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    ${d.testMode ? '<span class="st warn">' + ic('pause') + 'Mode: TEST</span>' : '<span class="st ok">' + ic('check') + 'Mode: LIVE</span>'}
+    ${chip(st.razorpay === 'live', 'Razorpay: live', st.razorpay === 'live-no-webhook' ? 'Razorpay: no webhook secret' : st.razorpay === 'test' ? 'Razorpay: test mode' : 'Razorpay: keys missing')}
+    ${chip(st.email === 'on', 'Email: ready', 'Email: not set up')}${chip(st.whatsapp === 'on', 'WhatsApp: keys saved', 'WhatsApp: not set up')}
+    ${d.updatedAt ? `<span class="muted" style="font-size:12.5px">Last changed by ${esc(d.updatedBy)} · ${fmtDT(d.updatedAt)}</span>` : ''}</div></div>
+   <div class="g2">
+    <div style="display:grid;gap:18px;align-content:start">
+     <form class="card" id="ig-mode"><h3>${ic('shield')} Mode</h3>
+      <div style="display:grid;gap:8px"><label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:14px"><input type="radio" name="mode" value="test" style="width:auto;flex:none;margin-top:3px" ${d.testMode ? 'checked' : ''}> <span><b>Test</b> — no real payments, nothing sent (messages kept in Notifications, login codes shown on screen)</span></label>
+      <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:14px"><input type="radio" name="mode" value="live" style="width:auto;flex:none;margin-top:3px" ${d.testMode ? '' : 'checked'}> <span><b>Live</b> — real Razorpay payments, emails and WhatsApp messages go out</span></label></div>
+      ${d.testModeFrom === 'server' ? `<p class="muted" style="font-size:12.5px">Now following the server .env (PAYMENT_MODE${d.envTestMode ? '=test' : ' not set'}). Saving here overrides it.</p>` : ''}
+      <div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save mode</button></div></form>
+     <form class="card" id="ig-rzp"><h3>${ic('rupee')} Razorpay (online payments)</h3>
+      <p class="muted" style="font-size:12.5px;margin-top:0">Razorpay Dashboard → Account &amp; Settings → API Keys. Try <b>rzp_test_</b> keys first; use <b>rzp_live_</b> keys for real money.</p>
+      <div class="fg">${plain('Key ID', 'razorpay', 'keyId')}${secret('Key secret', 'razorpay', 'keySecret')}${secret('Webhook secret', 'razorpay', 'webhookSecret')}</div>
+      <div style="margin-top:12px;font-size:12.5px"><b>Webhook</b> (Razorpay Dashboard → Webhooks → Add):<pre style="background:var(--surface-2);padding:8px;border-radius:8px;overflow:auto;margin:6px 0">${esc(d.webhookUrl)}</pre>
+       <span class="muted">Events: payment.captured, order.paid, payment.failed, refund.processed, refund.failed. Use the same secret as “Webhook secret” above. The URL must be your live backend address (https).</span></div>
+      <div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save Razorpay</button><button type="button" class="btn g" id="ig-rzp-chk">${ic('check')} Check keys</button></div></form>
+    </div>
+    <div style="display:grid;gap:18px;align-content:start">
+     <form class="card" id="ig-smtp"><h3>${ic('mail')} Email (SMTP)</h3>
+      <p class="muted" style="font-size:12.5px;margin-top:0">From your email provider. Gmail / Google Workspace: server smtp.gmail.com, port 587, your address, and an <b>App password</b> (Google Account → Security → App passwords) — not your normal password.</p>
+      <div class="fg">${plain('SMTP server', 'smtp', 'host')}${plain('Port', 'smtp', 'port', 'inputmode="numeric"')}${plain('Username (email)', 'smtp', 'user')}${secret('Password', 'smtp', 'pass')}${plain('From (shown to customers)', 'smtp', 'from', 'class="full"')}</div>
+      <div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save email</button></div>
+      <div class="acts" style="margin-top:10px;flex-wrap:nowrap"><input id="ig-to" type="email" placeholder="Send a test email to…" value="${esc(ME.email || '')}" aria-label="Test email address" style="flex:1"><button type="button" class="btn g" id="ig-smtp-chk">${ic('mail')} Send test email</button></div></form>
+     <form class="card" id="ig-wa"><h3>${ic('phone')} WhatsApp (Cloud API)</h3>
+      <p class="muted" style="font-size:12.5px;margin-top:0">Meta for Developers → your app → WhatsApp → API Setup: a permanent access token and the Phone number ID. Also turn on “Send WhatsApp messages” in Site settings → Notifications.</p>
+      <div class="fg">${secret('Access token', 'whatsapp', 'token')}${plain('Phone number ID', 'whatsapp', 'phoneId', 'inputmode="numeric"')}</div>
+      <div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save WhatsApp</button><button type="button" class="btn g" id="ig-wa-chk">${ic('check')} Check keys</button></div></form>
+     <p class="muted" style="font-size:12.5px;margin:0">${ic('shield')} Secrets are stored encrypted and are never shown again — only the last 4 characters. A blank field uses the value from the server .env, if there is one. Every change is in the Activity log.</p>
+    </div></div>`;
+  $('#ig-mode').onsubmit = e => { e.preventDefault(); const m = $('input[name=mode]:checked', e.target).value;
+    if (m === 'live' && !confirm('Switch to LIVE? Real payments will be taken and real emails / WhatsApp messages sent.')) return;
+    save({ testMode: m === 'test' }, m === 'test' ? 'Test mode on' : 'Live mode on'); };
+  for (const [id, msg] of [['ig-rzp', 'Razorpay saved'], ['ig-smtp', 'Email settings saved'], ['ig-wa', 'WhatsApp saved']]) $('#' + id).onsubmit = e => { e.preventDefault(); save(collect(e.target), msg); };
+  $$('[data-clear]').forEach(b => b.onclick = () => { if (confirm('Remove this saved value?')) save({ clear: [b.dataset.clear] }, 'Removed'); });
+  $('#ig-rzp-chk').onclick = e => check(e.currentTarget, 'razorpay');
+  $('#ig-wa-chk').onclick = e => check(e.currentTarget, 'whatsapp');
+  $('#ig-smtp-chk').onclick = e => check(e.currentTarget, 'email', { to: $('#ig-to').value.trim() });
 };
 
 /* =====================================================================
@@ -945,11 +1278,12 @@ const bkLink = ref => ref ? `<a href="#/bookings/${esc(ref)}" class="num">${esc(
 PAGES['trip-partner'] = async id => {
   if (MODE === 'demo') { $('#page').innerHTML = `<div class="card"><h3>${ic('users')} Trip Partner</h3><p class="muted">Trip Partner needs the backend. Not available in demo mode.</p></div>`; return; }
   const [d] = await Promise.all([http('GET', 'trip-partner'), load('activity')]);
-  TP.d = d; if (id && ['overview', 'pool', 'requests', 'matches', 'profiles', 'log', 'settings'].includes(id)) TP.tab = id;
+  TP.d = d; if (id && ['overview', 'pool', 'requests', 'matches', 'reports', 'profiles', 'log', 'settings'].includes(id)) TP.tab = id;
   const w = can('partners', 'w');
   const draw = () => {
     const pend = d.profiles.filter(p => p.status === 'Pending').length;
-    const tabs = [['overview', 'Overview', d.departures.length], ['pool', 'Pool', d.pool.filter(p => p.status === 'Open').length], ['requests', 'Requests', d.requests.filter(r => r.status === 'Pending').length], ['matches', 'Matches', d.matches.length], ['profiles', 'Profiles' + (pend ? ' · to approve' : ''), pend || d.profiles.length], ['log', 'Log', ''], ['settings', 'Settings', '']];
+    const openRep = (d.reports || []).filter(r => r.status === 'Open').length;
+    const tabs = [['overview', 'Overview', d.departures.length], ['pool', 'Pool', d.pool.filter(p => p.status === 'Open').length], ['requests', 'Requests', d.requests.filter(r => r.status === 'Pending').length], ['matches', 'Matches', d.matches.length], ['reports', 'Reports' + (openRep ? ' · open' : ''), openRep || (d.reports || []).length], ['profiles', 'Profiles' + (pend ? ' · to approve' : ''), pend || d.profiles.length], ['log', 'Log', ''], ['settings', 'Settings', '']];
     const depSel = d.departures.length ? `<select id="tpdep" aria-label="Departure"><option value="">All departures</option>${opt(d.departures.map(x => [x.id, `${fmtD(x.date)} · ${x.pkgTitle}`]), TP.dep)}</select>` : '';
     const byDep = r => !TP.dep || r.dep === TP.dep;
     let body = '';
@@ -979,12 +1313,20 @@ PAGES['trip-partner'] = async id => {
       { k: 'date', label: 'Departure', sort: true, html: r => `<span class="num">${fmtD(r.date)}</span><small>${esc(r.pkgTitle || '')}</small>` },
       { k: 'payMode', label: 'Balance', html: r => r.payer ? `<span class="pill">${esc(r.payerName)} pays both</span>` : '<span class="muted">Each pays own</span>' },
       { k: 'messages', label: 'Chat', cls: 'r', sort: true, html: r => `<span class="num">${r.messages}</span>` }] });
+    if (TP.tab === 'reports') body = `<p class="muted" style="font-size:13px">Travellers can report or block someone from their trip. Blocked travellers never see each other. Open reports first. A matched pair can be ended from the report (both go back to the pool, blocked from each other).</p>` + table({ id: 'tprep', rows: d.reports || [], open: r => r.id, pageSize: 40, empty: 'No reports. 🎉', cols: [
+      { k: 'created', label: 'Reported', sort: true, html: r => `<span class="num">${fmtDT(r.created)}</span>` },
+      { k: 'aboutName', label: 'About', sort: true, html: r => `<b>${esc(r.aboutName || '—')}</b>${r.aboutCount > 1 ? ` <span class="st bad">${r.aboutCount} reports</span>` : ''}<small>${esc(r.aboutFull)} · ${esc(r.aboutPhone)}</small>` },
+      { k: 'fromName', label: 'By', sort: true, html: r => `<b>${esc(r.fromName || '—')}</b><small>${esc(r.fromPhone)}</small>` },
+      { k: 'reason', label: 'Reason', sort: true, html: r => `${esc(r.reasonLabel)}${r.blocked ? ' <span class="pill">Blocked</span>' : ''}${r.endAsk ? ' <span class="st warn">Asks to end match</span>' : ''}${r.note ? `<small>${esc(r.note.slice(0, 90))}${r.note.length > 90 ? '…' : ''}</small>` : ''}` },
+      { k: 'date', label: 'Trip', sort: true, html: r => `<span class="num">${fmtD(r.date)}</span><small>${esc(r.pkgTitle || '')}${r.liveMatch ? ' · matched' : ''}</small>` },
+      { k: 'status', label: 'Status', sort: true, html: r => `<span class="st ${r.status === 'Open' ? 'bad' : 'ok'}">${esc(r.status)}</span>${r.resolvedBy ? `<small>${esc(r.resolvedBy)}</small>` : ''}` }] });
     if (TP.tab === 'profiles') { const order = { Pending: 0, Rejected: 1, Approved: 2 }; const rows = d.profiles.slice().sort((a, b) => (order[a.status] - order[b.status]) || String(b.updated).localeCompare(String(a.updated)));
       body = `<p class="muted" style="font-size:13px">Profile check: ${d.settings.profileApproval === 'admin' ? '<b>admin approval required</b> — new and changed profiles wait here' : '<b>direct</b> — profiles show at once (change in Settings)'}.</p>` + table({ id: 'tpprof', rows, open: r => r.id, empty: 'No partner profiles yet.', cols: [
         { k: 'firstName', label: 'Traveller', sort: true, html: r => `<b>${tpPerson(r.firstName, r.age, r.gender)}</b><small>${esc(r.fullName || r.customerName || '')} · ${esc(r.phone || r.email || '')}</small>` },
         { k: 'city', label: 'City', sort: true, html: r => esc(r.city) },
         { k: 'pref', label: 'Looking for', html: r => `${esc(r.prefGender === 'any' ? 'Anyone' : r.prefGender)}, ${r.prefAgeMin}–${r.prefAgeMax}` },
-        { k: 'id', label: 'ID', html: r => r.hasId ? `<span class="pill">${esc(String(r.idType).toUpperCase())} ••${esc(r.idLast4 || '')}</span>` : '<span class="muted">—</span>' },
+        { k: 'id', label: 'ID', html: r => r.hasId ? `<span class="pill">${esc(String(r.idType).toUpperCase())} ••${esc(r.idLast4 || '')}</span>${r.verified ? ' <span class="st ok">✓ Verified</span>' : ''}` : '<span class="muted">—</span>' },
+        { k: 'rating', label: 'Rating', cls: 'r', sort: r => r.rating ? r.rating.avg : 0, html: r => r.rating ? `<span class="num">★ ${r.rating.avg}</span><small>${r.rating.n} partner${r.rating.n === 1 ? '' : 's'}</small>` : '<span class="muted">—</span>' },
         { k: 'status', label: 'Status', sort: r => order[r.status], html: r => tpChip(TP_PROF, r.status) + (r.rejectReason ? `<small>${esc(r.rejectReason)}</small>` : '') },
         { k: 'updated', label: 'Updated', sort: true, html: r => `<span title="${esc(fmtDT(r.updated))}">${ago(r.updated)}</span>` }] }); }
     if (TP.tab === 'log') { const rows = DATA.activity.filter(a => a.col === 'trip_partner');
@@ -1000,9 +1342,9 @@ PAGES['trip-partner'] = async id => {
         ${fld('Requests close (days before departure)', 'partnerCutoffDays', s.requestCutoffDays, 'number', 'min="0" max="60" ' + dis)}</div>
         <div style="display:grid;gap:8px;margin-top:12px">${chk('Show open-for-partner counts before booking (real numbers only; gender split from 3 travellers)', 'partnerTeaser', s.teaser)}${chk('Date shift: travellers still without a partner may move to another date of the same trip (before its cut-off, paying any price difference)', 'partnerDateShift', s.dateShift)}</div>
         ${ME.role === 'admin' ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : '<p class="muted">Only an admin can change these.</p>'}</form>
-       <form class="card" id="tpmsg"><h3>${ic('mail')} Predefined chat messages</h3><p class="muted" style="font-size:12.5px;margin-top:0">Matched travellers can only send these. Keep them free of contact details. Order = order shown.</p>
-        <div id="tpml" style="display:grid;gap:6px">${s.messages.map((m, i) => `<div style="display:flex;gap:6px;align-items:center" data-mid="${esc(m.id)}"><input value="${esc(m.text)}" maxlength="200" style="flex:1" aria-label="Message ${i + 1}" ${dis}><button type="button" class="icon-btn" data-mv="-1" title="Move up" ${dis}>${ic('up')}</button><button type="button" class="icon-btn" data-mv="1" title="Move down" ${dis}>${ic('down')}</button><button type="button" class="icon-btn" data-rm title="Remove" ${dis}>${ic('x')}</button></div>`).join('')}</div>
-        ${ME.role === 'admin' ? `<div class="acts" style="margin-top:10px"><button type="button" class="btn g" id="tpmadd">${ic('plus')} Add message</button><button class="btn" type="submit">Save messages</button></div>` : ''}</form></div>`; }
+       <form class="card" id="tpmsg"><h3>${ic('mail')} Predefined chat — messages &amp; questions</h3><p class="muted" style="font-size:12.5px;margin-top:0">Matched travellers can only send these. A <b>question</b> comes with ready answers: the partner answers with one tap and the reply shows the question. Keep everything free of contact details. Order = order shown.</p>
+        <div id="tpml" style="display:grid;gap:8px">${s.messages.map(m => tpMsgRow(m, dis)).join('')}</div>
+        ${ME.role === 'admin' ? `<div class="acts" style="margin-top:10px"><button type="button" class="btn g" data-add="say">${ic('plus')} Add message</button><button type="button" class="btn g" data-add="ask">${ic('plus')} Add question</button><button class="btn" type="submit">Save chat</button></div>` : ''}</form></div>`; }
     $('#page').innerHTML = `<div class="toolbar"><div class="tabs" role="group" aria-label="Trip Partner">${tabs.map(([k, l, n]) => `<button aria-pressed="${TP.tab === k}" data-tptab="${k}">${l}${n !== '' ? `<small class="num">${n}</small>` : ''}</button>`).join('')}</div>${['pool', 'requests', 'matches'].includes(TP.tab) ? depSel : ''}${TP.tab === 'pool' ? `<input type="search" id="tpq" placeholder="Search name, phone, booking" value="${esc(TP.q)}" aria-label="Search pool">` : ''}</div><div style="margin-top:14px">${body}</div>`;
     const pg = $('#page');
     $$('[data-tptab]', pg).forEach(b => b.onclick = () => { TP.tab = b.dataset.tptab; setHash('#/trip-partner/' + TP.tab); draw(); });
@@ -1011,7 +1353,8 @@ PAGES['trip-partner'] = async id => {
     bindTable(pg, 'tpov', draw, did => { TP.dep = did; TP.tab = 'pool'; draw(); });
     bindTable(pg, 'tppool', draw, pid => tpPoolDrawer(pid, w, reload));
     bindTable(pg, 'tpreq', draw, () => {});
-    bindTable(pg, 'tpm', draw, mid => tpMatchDrawer(mid));
+    bindTable(pg, 'tpm', draw, mid => tpMatchDrawer(mid, reload));
+    bindTable(pg, 'tprep', draw, rid => tpReportDrawer(rid, w, reload));
     bindTable(pg, 'tpprof', draw, pid => tpProfileDrawer(pid, w, reload));
     bindTable(pg, 'tplog', draw, () => {});
     const sf = $('#tpset'); if (sf && ME.role === 'admin') sf.onsubmit = async e => { e.preventDefault(); const x = formData(sf); if (x.partnerMaxPending !== '' && !(x.partnerMaxPending >= 1)) return toast('Max pending requests: 1 or more, or blank for no limit', true); try { await api.update('settings', 'site', x); toast('Trip Partner settings saved'); reload(); } catch (err) { fail(err); } };
@@ -1021,12 +1364,19 @@ PAGES['trip-partner'] = async id => {
         if (b.hasAttribute('data-rm')) row.remove();
         else if (b.dataset.mv === '-1' && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
         else if (b.dataset.mv === '1' && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row); };
-      $('#tpmadd').onclick = () => { const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;align-items:center'; row.dataset.mid = 'c' + Date.now().toString(36); row.innerHTML = `<input maxlength="200" style="flex:1" placeholder="New message"><button type="button" class="icon-btn" data-mv="-1" title="Move up">${ic('up')}</button><button type="button" class="icon-btn" data-mv="1" title="Move down">${ic('down')}</button><button type="button" class="icon-btn" data-rm title="Remove">${ic('x')}</button>`; list.appendChild(row); $('input', row).focus(); };
+      $$('[data-add]', mf).forEach(b => b.onclick = () => { list.insertAdjacentHTML('beforeend', tpMsgRow({ id: (b.dataset.add === 'ask' ? 'q' : 'c') + Date.now().toString(36), type: b.dataset.add, text: '', topic: '', answers: [] }, '')); const r = list.lastElementChild; r.scrollIntoView({ block: 'nearest' }); $('[data-k="text"]', r).focus(); });
       mf.onsubmit = async e => { e.preventDefault();
-        const msgs = $$('[data-mid]', list).map(r => ({ id: r.dataset.mid, text: $('input', r).value.trim() })).filter(m => m.text);
-        if (msgs.length < 3) return toast('Keep at least 3 messages', true);
-        if (msgs.some(m => /\d[\d\s-]{7,}\d|@|https?:|www\./i.test(m.text))) return toast('Messages must not contain phone numbers, emails or links', true);
-        try { await api.update('settings', 'site', { partnerMessages: msgs }); toast('Chat messages saved'); reload(); } catch (err) { fail(err); } };
+        const msgs = []; for (const r of $$('[data-mid]', list)) {
+          const text = $('[data-k="text"]', r).value.trim(); if (!text) continue;
+          if (r.dataset.type !== 'ask') { msgs.push({ id: r.dataset.mid, type: 'say', text }); continue; }
+          const answers = $('[data-k="answers"]', r).value.split('\n').map(x => x.trim()).filter(Boolean);
+          if (answers.length < 2) return toast(`“${text}” needs at least 2 answers (one per line)`, true);
+          if (answers.length > 8) return toast(`“${text}”: 8 answers at most`, true);
+          msgs.push({ id: r.dataset.mid, type: 'ask', topic: $('[data-k="topic"]', r).value.trim(), text, answers });
+        }
+        if (msgs.filter(m => m.type === 'say').length < 2) return toast('Keep at least 2 plain messages (e.g. Hi, Thanks)', true);
+        if (msgs.some(m => [m.text, ...(m.answers || [])].some(x => /\d[\d\s-]{7,}\d|@|https?:|www\./i.test(x)))) return toast('Messages must not contain phone numbers, emails or links', true);
+        try { await api.update('settings', 'site', { partnerMessages: msgs }); toast('Chat saved'); reload(); } catch (err) { fail(err); } };
     }
   };
   const reload = async () => { const nd = await http('GET', 'trip-partner'); Object.assign(d, nd); await load('activity'); draw(); };
@@ -1041,12 +1391,41 @@ function tpPoolDrawer(id, w, reload) {
     const b = $('#tprm', root); if (b) b.onclick = async () => { const reason = prompt('Reason (kept in the log):', ''); if (reason === null) return; try { await http('POST', `trip-partner/pool/${encodeURIComponent(id)}/remove`, { reason }); toast('Removed from the pool'); closeDrawer(); reload(); } catch (e) { fail(e); } };
   });
 }
-async function tpMatchDrawer(id) {
+/* staff end a match (after a report): both told, back to the pool, blocked from each other */
+async function tpEndMatch(matchId, reload) {
+  const reason = prompt('End this match? Both travellers go back to the partner pool (if still booked), are blocked from each other and are told by email.\n\nReason (they will see it):', 'Following a report, our team has ended this match for your safety.');
+  if (!reason) return;
+  try { await http('POST', `trip-partner/matches/${encodeURIComponent(matchId)}/end`, { reason }); toast('Match ended — both travellers told. Check their room.'); closeDrawer(); reload(); } catch (e) { fail(e); }
+}
+function tpReportDrawer(id, w, reload) {
+  const r = (TP.d.reports || []).find(x => x.id === id); if (!r) return;
+  const staffOk = ['admin', 'ops'].includes(ME.role), others = TP.d.reports.filter(x => x.about === r.about && x.id !== r.id);
+  openDrawer(`Report about ${r.aboutName || 'a traveller'}`, `${dl([['Status', `<span class="st ${r.status === 'Open' ? 'bad' : 'ok'}">${esc(r.status)}</span>`], ['Reason', esc(r.reasonLabel) + (r.blocked ? ' · <b>blocked</b>' : '')], ['What happened', esc(r.note || '—')],
+      ['About', `${esc(r.aboutName)} · ${esc(r.aboutFull)} · <a class="num" href="tel:+91${digits(r.aboutPhone)}">${esc(r.aboutPhone)}</a>`], ['Reported by', `${esc(r.fromName)} · ${esc(r.fromFull)} · <a class="num" href="tel:+91${digits(r.fromPhone)}">${esc(r.fromPhone)}</a>`],
+      ['Trip', `${fmtD(r.date)} · ${esc(r.pkgTitle || '')}`], ['Match', r.liveMatch ? `Matched now${r.endAsk ? ' — <b>asks our team to end it</b>' : ''}` : r.matchId ? 'Match already ended' : 'Not matched'], ['Reported', fmtDT(r.created)],
+      ...(r.status !== 'Open' ? [['Resolution', esc(r.resolution)], ['Resolved', `${esc(r.resolvedBy)} · ${fmtDT(r.resolvedAt)}`]] : [])])}
+    ${others.length ? `<p class="notice" style="background:var(--amber-soft)">${ic('alert')} ${others.length} other report${others.length > 1 ? 's' : ''} about this traveller: ${others.map(x => esc(x.reasonLabel)).join(', ')}.</p>` : ''}
+    ${r.aboutProfile ? `<p><button type="button" class="btn g sm" id="rpprof">Open ${esc(r.aboutName)}’s profile</button></p>` : ''}
+    ${w && r.status === 'Open' ? `<form id="rpres" class="fg" style="margin-top:12px"><label class="full">What did you do? (kept on the report)<textarea name="resolution" rows="3" maxlength="600" placeholder="e.g. Called both travellers; warned the traveller; no further action."></textarea></label>
+      ${r.blocked ? `<div class="full">${chk('Remove the block (they can see each other again)', 'unblock', false)}</div>` : ''}
+      <div class="full acts"><button class="btn" type="submit">${ic('check')} Mark resolved</button>${r.liveMatch && staffOk ? '<button type="button" class="btn g" id="rpend">End the match…</button>' : ''}</div></form>` : ''}`, root => {
+    const pb = $('#rpprof', root); if (pb) pb.onclick = () => tpProfileDrawer(r.aboutProfile, w, reload);
+    const eb = $('#rpend', root); if (eb) eb.onclick = () => tpEndMatch(r.liveMatch, reload);
+    const f = $('#rpres', root); if (f) f.onsubmit = async e => { e.preventDefault(); const x = formData(f); if (!String(x.resolution || '').trim()) return toast('Write what was done', true);
+      try { await http('POST', `trip-partner/reports/${encodeURIComponent(id)}/resolve`, x); toast('Report resolved'); closeDrawer(); reload(); } catch (err) { fail(err); } };
+  });
+}
+async function tpMatchDrawer(id, reload) {
   const m = TP.d.matches.find(x => x.id === id); if (!m) return;
+  const reps = (TP.d.reports || []).filter(r => r.liveMatch === id);
   let chat = []; try { chat = await http('GET', `trip-partner/matches/${encodeURIComponent(id)}/chat`); } catch (e) { /* shown empty */ }
   openDrawer(`${m.aName} + ${m.bName}`, `${dl([['Departure', `${fmtD(m.date)} · ${esc(m.pkgTitle || '')}`], ['Bookings', `${bkLink(m.aBooking)} · ${bkLink(m.bBooking)}`], ['Matched', fmtDT(m.created)], ['Balance', m.payer ? `${esc(m.payerName)} offered to pay both balances` : 'Each pays their own']])}
     <h4 style="margin:16px 0 8px">Chat (${chat.length})</h4>${chat.length ? `<ul class="tl">${chat.map(c => `<li><b>${esc(c.name || '')}</b> ${esc(c.text)}<small>${fmtDT(c.at)}</small></li>`).join('')}</ul>` : '<p class="muted">No messages yet.</p>'}
-    <p class="muted" style="font-size:12.5px">Travellers can only pick from the predefined messages (Settings tab). Contact details are never shared.</p>`);
+    <p class="muted" style="font-size:12.5px">Travellers can only pick from the predefined messages (Settings tab). Contact details are never shared.</p>
+    ${reps.length ? `<p class="notice" style="background:var(--amber-soft)">${ic('alert')} ${reps.length} report${reps.length > 1 ? 's' : ''} on this match: ${reps.map(r => esc(r.reasonLabel) + (r.status === 'Open' ? ' (open)' : '')).join(', ')}.</p>` : ''}
+    ${['admin', 'ops'].includes(ME.role) ? `<div class="acts" style="margin-top:12px"><button class="btn g" id="tpend">End this match…</button></div><p class="muted" style="font-size:12.5px">Only after a report or a real problem: a match is otherwise final. Both go back to the pool, are blocked from each other and are told. Check their room afterwards${m.payer ? '; one of them offered to pay both balances — any money paid for the partner gets a note on the booking' : ''}.</p>` : ''}`, root => {
+    const b = $('#tpend', root); if (b) b.onclick = () => tpEndMatch(id, reload);
+  });
 }
 function tpProfileDrawer(id, w, reload) {
   const p = TP.d.profiles.find(x => x.id === id); if (!p) return;
@@ -1054,8 +1433,11 @@ function tpProfileDrawer(id, w, reload) {
   const L = { veg: 'Vegetarian', nonveg: 'Non-veg', vegan: 'Vegan', jain: 'Jain', any: 'Anything', no: 'No', sometimes: 'Sometimes', yes: 'Yes' };
   openDrawer(`${p.firstName} — partner profile`, `<div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">${p.photo ? `<img src="${API_BASE}trip-partner/profiles/${encodeURIComponent(p.id)}/photo" alt="" style="width:76px;height:76px;border-radius:50%;object-fit:cover">` : ''}<div><b style="font-size:17px">${tpPerson(p.firstName, p.age, p.gender)}</b><div class="muted">${esc(p.city)}</div>${tpChip(TP_PROF, p.status)}</div></div>
     ${dl([['Bio', esc(p.bio || '—')], ['Languages', esc((p.languages || []).join(', '))], ['Food · smoking · drinking', `${esc(L[p.food] || p.food || '—')} · ${esc(L[p.smoking] || '—')} · ${esc(L[p.drinking] || '—')}`], ['Travel style', esc((p.styles || []).join(', '))], ['Looking for', `${esc(p.prefGender === 'any' ? 'Anyone' : p.prefGender)}, age ${p.prefAgeMin}–${p.prefAgeMax}`]])}
-    <h4 style="margin:16px 0 8px">Staff only</h4>${dl([['Full name', esc(p.fullName || p.customerName || '')], ['Login', esc(p.phone || p.email || '')], ['ID', p.hasId ? `${esc(String(p.idType).toUpperCase())} ending ${esc(p.idLast4 || '—')} ${staffDoc ? `· <a href="${API_BASE}trip-partner/profiles/${encodeURIComponent(p.id)}/id-doc" target="_blank" rel="noopener">View ID (logged)</a>` : ''}` : '—'], ['Emergency contact', `${esc(p.emergencyName || '')} · <span class="num">${esc(p.emergencyPhone || '')}</span>`], ['Consent', p.consentAt ? fmtDT(p.consentAt) : '—'], ['Reason', esc(p.rejectReason || '')]])}
-    ${w ? `<div class="acts" style="margin-top:14px">${p.status !== 'Approved' ? '<button class="btn" id="tpok">Approve</button>' : ''}${p.status !== 'Rejected' ? '<button class="btn g" id="tpno">Reject…</button>' : ''}</div>` : ''}`, root => {
+    ${p.rating ? `<p style="margin:8px 0 0">Rated <b class="num">★ ${p.rating.avg}</b> by ${p.rating.n} past partner${p.rating.n === 1 ? '' : 's'}.</p>` : ''}
+    <h4 style="margin:16px 0 8px">Staff only</h4>${dl([['ID verified', p.verified ? `<span class="st ok">✓ Verified</span> <small class="muted">${esc(p.verifiedBy || '')} · ${fmtDT(p.verifiedAt)}</small>` : '<span class="muted">Not yet</span>'], ['Full name', esc(p.fullName || p.customerName || '')], ['Login', esc(p.phone || p.email || '')], ['ID', p.hasId ? `${esc(String(p.idType).toUpperCase())} ending ${esc(p.idLast4 || '—')} ${staffDoc ? `· <a href="${API_BASE}trip-partner/profiles/${encodeURIComponent(p.id)}/id-doc" target="_blank" rel="noopener">View ID (logged)</a>` : ''}` : '—'], ['Emergency contact', `${esc(p.emergencyName || '')} · <span class="num">${esc(p.emergencyPhone || '')}</span>`], ['Consent', p.consentAt ? fmtDT(p.consentAt) : '—'], ['Reason', esc(p.rejectReason || '')]])}
+    ${w ? `<div class="acts" style="margin-top:14px">${p.status !== 'Approved' ? '<button class="btn" id="tpok">Approve</button>' : ''}${p.status !== 'Rejected' ? '<button class="btn g" id="tpno">Reject…</button>' : ''}${staffDoc && p.hasId ? `<button class="btn g" id="tpver">${p.verified ? 'Remove “ID verified”' : `${ic('check')} Mark ID verified`}</button>` : ''}</div>
+      ${staffDoc && p.hasId && !p.verified ? '<p class="muted" style="font-size:12.5px">Open the ID first and check that the name, age and photo match the profile. Travellers then see a “ID verified” badge. A new ID upload removes it.</p>' : ''}` : ''}`, root => {
+    const vb = $('#tpver', root); if (vb) vb.onclick = async () => { try { await http('POST', `trip-partner/profiles/${encodeURIComponent(id)}/verify`, { on: !p.verified }); toast(p.verified ? 'Badge removed' : 'Marked ID verified'); closeDrawer(); reload(); } catch (e) { fail(e); } };
     const ok = $('#tpok', root); if (ok) ok.onclick = async () => { try { await http('POST', `trip-partner/profiles/${encodeURIComponent(id)}/decision`, { action: 'approve' }); toast('Profile approved'); closeDrawer(); reload(); } catch (e) { fail(e); } };
     const no = $('#tpno', root); if (no) no.onclick = async () => { const reason = prompt('What should the traveller change? (they will see this)', 'Please upload a clear photo of yourself.'); if (!reason) return; try { await http('POST', `trip-partner/profiles/${encodeURIComponent(id)}/decision`, { action: 'reject', reason }); toast('Profile rejected — traveller told'); closeDrawer(); reload(); } catch (e) { fail(e); } };
   });
@@ -1107,7 +1489,7 @@ function custDrawer(id, redraw) {
    ===================================================================== */
 const NT_ST = { Queued: ['warn', 'clock', 'Waiting'], Sending: ['warn', 'clock', 'Sending'], Sent: ['ok', 'check', 'Sent'], Failed: ['bad', 'x', 'Failed'], Skipped: ['', 'pause', 'Skipped'], Test: ['new', 'dot', 'Test — not sent'] };
 const NT_CH = { email: 'Email', whatsapp: 'WhatsApp', sms: 'SMS' };
-const NT_KIND = { otp: 'Login code', booking_new: 'Booking received', booking_new_staff: 'New booking (staff)', booking_stage: 'Booking stage', booking_cancelled: 'Booking cancelled', proof_new_staff: 'Payment proof (staff)', proof_approved: 'Payment verified', proof_rejected: 'Payment proof rejected', lead_new_staff: 'New enquiry (staff)' };
+const NT_KIND = { otp: 'Login code', booking_new: 'Booking received', booking_new_staff: 'New booking (staff)', booking_stage: 'Booking stage', booking_cancelled: 'Booking cancelled', proof_new_staff: 'Payment proof (staff)', proof_approved: 'Payment verified', proof_rejected: 'Payment proof rejected', lead_new_staff: 'New enquiry (staff)', payment_received: 'Payment received', payment_by_partner: 'Paid by partner', payment_failed: 'Payment failed', payment_staff: 'Online payment (staff)', balance_link: 'Balance due', balance_reminder: 'Balance reminder', balance_missed: 'Cancelled — balance unpaid', partner_pay_own: 'Pay own balance', partner_fallback_payer: 'Partner pays own', refund_sent: 'Refund sent', checkin_open: 'Check-in open', room_proposal: 'Room proposal (staff)', partner_request: 'Partner request', partner_matched: 'Partner matched', partner_declined: 'Partner request declined', partner_expired: 'Partner request closed', partner_chat: 'Partner chat', partner_profile_approved: 'Partner profile approved', partner_profile_rejected: 'Partner profile rejected', partner_profile_review: 'Profile to review (staff)', partner_new_member: 'New partner on date', partner_pool_open: 'Partner available (notify me)', partner_cancelled: 'Partner cancelled', partner_date_shift: 'Date changed', partner_report_staff: 'Partner report (staff)', partner_match_ended: 'Partner match ended', partner_paid_refund: 'Partner cancelled — your payment', partner_none: 'No partner — trip confirmed', partner_request_reminder: 'Partner request reminder', waitlist_seat: 'Waitlist — seat free', trip_reminder: 'Trip tomorrow', trip_review: 'Rate your trip' };
 const ntChip = n => { const [c, i, l] = NT_ST[n.status] || ['', 'dot', n.status]; return `<span class="st ${c}">${ic(i)}${esc(l)}</span>`; };
 PAGES.notifications = async id => {
   if (MODE === 'demo') { $('#page').innerHTML = `<div class="card"><h3>${ic('mail')} Notifications</h3><p class="muted">The outbox needs the backend. Not available in demo mode.</p></div>`; return; }
@@ -1116,8 +1498,8 @@ PAGES.notifications = async id => {
     const f = F.nt, s = f.q.toLowerCase();
     const rows = DATA.notifications.filter(n => (!f.status || n.status === f.status) && (!f.channel || n.channel === f.channel) && (!s || [n.to, n.ref, n.subject, n.kind].some(x => String(x || '').toLowerCase().includes(s))));
     const chs = Object.entries(st.channels).map(([k, c]) => `<span class="st ${c.ready ? 'ok' : 'warn'}" title="${esc(c.why || 'Ready')}">${ic(c.ready ? 'check' : 'pause')}${NT_CH[k]}: ${c.ready ? 'ready' : 'off'}</span>`).join(' ');
-    $('#page').innerHTML = `${st.testMode ? `<p class="notice" style="background:var(--blue-soft);margin:0 0 14px">${ic('alert')} <b>Test mode is on</b> (PAYMENT_MODE=test in the server’s .env). Nothing is sent: every email, WhatsApp message and login code is kept here as “Test — not sent”. Remove the setting on the live server.</p>` : ''}
-     <div class="card" style="margin-bottom:14px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${chs}<span class="muted" style="font-size:12.5px">A channel that is not ready is skipped (the message stays here as “Skipped”). Email needs SMTP settings in the server .env; WhatsApp needs the API keys and the switch in Site settings; SMS has no provider yet.</span></div></div>
+    $('#page').innerHTML = `${st.testMode ? `<p class="notice" style="background:var(--blue-soft);margin:0 0 14px">${ic('alert')} <b>Test mode is on</b> (Admin → Payment &amp; email setup). Nothing is sent: every email, WhatsApp message and login code is kept here as “Test — not sent”. Switch to Live there when the keys are ready.</p>` : ''}
+     <div class="card" style="margin-bottom:14px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${chs}<span class="muted" style="font-size:12.5px">A channel that is not ready is skipped (the message stays here as “Skipped”). Email and WhatsApp keys are set in Admin → Payment &amp; email setup (WhatsApp also needs the switch in Site settings); SMS has no provider yet.</span></div></div>
      <div class="toolbar"><input type="search" id="q" placeholder="Search address, booking ref, subject" value="${esc(f.q)}" aria-label="Search messages">
       <select id="fs" aria-label="Status"><option value="">All statuses</option>${opt(Object.keys(NT_ST).map(k => [k, NT_ST[k][2] + (st.counts[k] ? ` (${st.counts[k]})` : '')]), f.status)}</select>
       <select id="fch" aria-label="Channel"><option value="">All channels</option>${opt(Object.entries(NT_CH), f.channel)}</select>
@@ -1137,14 +1519,27 @@ PAGES.notifications = async id => {
   PAGES.notifications.redraw = draw; draw();
   if (id) ntDrawer(id, draw);
 };
+/* Trip Partner chat editor row: a plain message, or a question with its answers */
+function tpMsgRow(m, dis) {
+  const ask = m.type === 'ask', btns = `<span style="display:flex;gap:2px;flex:none"><button type="button" class="icon-btn" data-mv="-1" title="Move up" ${dis}>${ic('up')}</button><button type="button" class="icon-btn" data-mv="1" title="Move down" ${dis}>${ic('down')}</button><button type="button" class="icon-btn" data-rm title="Remove" ${dis}>${ic('x')}</button></span>`;
+  const text = `<input data-k="text" value="${esc(m.text)}" maxlength="200" style="flex:1;min-width:0" placeholder="${ask ? 'e.g. Are you a morning person or a night owl?' : 'e.g. See you at the pickup point!'}" aria-label="${ask ? 'Question' : 'Message'}" ${dis}>`;
+  if (!ask) return `<div data-mid="${esc(m.id)}" data-type="say" style="display:flex;gap:6px;align-items:center"><span class="pill" style="flex:none">Message</span>${text}${btns}</div>`;
+  return `<div data-mid="${esc(m.id)}" data-type="ask" style="border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--surface-2);display:grid;gap:6px">
+    <div style="display:flex;gap:6px;align-items:center"><span class="pill" style="flex:none;background:var(--orange-soft);color:var(--orange-ink)">Question</span><input data-k="topic" value="${esc(m.topic || '')}" maxlength="30" placeholder="Topic, e.g. Room &amp; habits" aria-label="Topic" style="flex:1;min-width:0" ${dis}>${btns}</div>
+    <div style="display:flex">${text}</div>
+    <textarea data-k="answers" rows="${Math.max(2, Math.min(8, (m.answers || []).length))}" placeholder="Answers — one per line (2 to 8)" aria-label="Answers" style="resize:vertical" ${dis}>${esc((m.answers || []).join('\n'))}</textarea></div>`;
+}
+
 function ntDrawer(id, redraw) {
   const n = DATA.notifications.find(x => x.id === id); if (!n) return toast('Message not found', true);
   const w = ['admin', 'ops'].includes(ME.role), canRetry = w && ['Failed', 'Skipped', 'Test', 'Queued'].includes(n.status);
   const refLink = /^TP\d/.test(n.ref) ? `<a href="#/bookings/${esc(n.ref)}">${esc(n.ref)}</a>` : /^EQ/.test(n.ref) ? `<a href="#/leads/${esc(n.ref)}">${esc(n.ref)}</a>` : esc(n.ref);
   openDrawer(NT_KIND[n.kind] || n.kind, `${dl([['Status', ntChip(n)], ['Channel', esc(NT_CH[n.channel] || n.channel)], ['To', `<span class="num">${esc(n.to)}</span>`], ['Record', refLink], ['Queued', fmtDT(n.created)], ['Sent', n.sentAt ? fmtDT(n.sentAt) : ''], ['Tries', n.attempts || ''], ['Next try', n.status === 'Queued' && n.nextTry ? fmtDT(new Date(n.nextTry).toISOString()) : ''], ['Note', esc(n.error || '')]])}
+    ${n.channel === 'email' && n.mail && MODE === 'live' ? `<div class="acts" style="margin-top:14px"><button class="btn g sm" id="ntprev">${ic('mail')} Preview email</button></div><div id="ntframe" hidden style="margin-top:10px"><iframe title="Email preview" sandbox src="${API_BASE}notifications/${encodeURIComponent(n.id)}/preview" style="width:100%;height:720px;border:1px solid var(--line);border-radius:12px;background:#eef3f9"></iframe></div>` : ''}
     <h4 style="margin:16px 0 6px">${esc(n.subject)}</h4><pre style="white-space:pre-wrap;background:var(--surface-2);padding:12px;border-radius:10px;font:inherit;font-size:13.5px;margin:0">${esc(n.body || '')}</pre>
     ${n.kind === 'otp' && n.status !== 'Test' ? '<p class="muted" style="font-size:12.5px">Login codes are hidden once handled, so nobody can use them from here.</p>' : ''}
     ${canRetry ? `<div class="acts" style="margin-top:14px"><button class="btn" id="ntretry">${n.status === 'Queued' ? 'Send now' : 'Retry'}</button></div><p class="muted" style="font-size:12.5px">${n.kind === 'otp' ? 'A login code is only valid for 5 minutes — the customer can simply ask for a new one.' : 'A channel that is still not set up is skipped again, with the reason.'}</p>` : ''}`, root => {
+    const pv = $('#ntprev', root); if (pv) pv.onclick = () => { const f = $('#ntframe', root); f.hidden = !f.hidden; pv.lastChild.textContent = f.hidden ? ' Preview email' : ' Hide preview'; $('.dw').classList.toggle('wide', !f.hidden); };
     const b = $('#ntretry', root); if (b) b.onclick = async () => { b.disabled = true; try { const r = await http('POST', `notifications/${encodeURIComponent(n.id)}/retry`); Object.assign(n, r); toast(r.status === 'Sent' ? 'Sent' : `Status: ${(NT_ST[r.status] || [])[2] || r.status}`); closeDrawer(); redraw(); } catch (e) { fail(e); b.disabled = false; } };
   });
   dwClose = () => setHash('#/notifications');
