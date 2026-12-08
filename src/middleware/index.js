@@ -2,6 +2,7 @@
 const config = require('../config');
 const logger = require('../utils/logger');
 const AuthService = require('../services/AuthService');
+const CustomerService = require('../services/CustomerService');
 const { tooMany } = require('../utils/errors');
 
 /* lets route handlers be async functions; rejected promises go to the error handler */
@@ -23,7 +24,12 @@ setInterval(() => { const cut = Date.now() - 3600e3; for (const [k, a] of hits) 
 const rateLimit = (n, ms, tag = '') => (req, res, next) => {
   const k = tag + req.ip + req.path, t = Date.now();
   const a = (hits.get(k) || []).filter(x => x > t - ms);
-  if (a.length >= n) return next(tooMany());
+  if (a.length >= n) {
+    /* say how long to wait instead of a bare "too many requests" */
+    const wait = Math.max(1, Math.ceil((a[0] + ms - t) / 1000));
+    res.set('Retry-After', String(wait));
+    return next(tooMany(`Too many attempts from your network. Please try again in ${wait < 90 ? wait + ' seconds' : Math.ceil(wait / 60) + ' minutes'}.`));
+  }
   a.push(t); hits.set(k, a); next();
 };
 
@@ -32,10 +38,15 @@ const tokenOf = req => (req.headers.authorization || '').replace(/^Bearer /, '')
 
 const authenticate = asyncHandler(async (req, res, next) => { req.staff = await AuthService.authenticate(tokenOf(req)); req.token = tokenOf(req); next(); });
 
+/* website customer from the tp_user cookie (req.customer = null when not logged in) */
+const customerToken = req => cookies(req)[config.customer.cookie] || '';
+const customer = asyncHandler(async (req, res, next) => { req.customerToken = customerToken(req); req.customer = await CustomerService.fromToken(req.customerToken); next(); });
+
 /* JSON body limits: document uploads get more room */
 const bodyLimits = express => {
-  const small = express.json({ limit: '200kb' }), docs = express.json({ limit: '9mb' }), content = express.json({ limit: '2mb' });
-  return (req, res, next) => (/^\/api\/public\/(partners\/[^/]+\/docs|bookings\/[^/]+\/proof)$/.test(req.path) ? docs : req.path.startsWith('/api/content') ? content : small)(req, res, next);
+  /* the Razorpay webhook signature is checked against the exact bytes received */
+  const small = express.json({ limit: '200kb', verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/public/razorpay/webhook')) req.rawBody = buf.toString('utf8'); } }), docs = express.json({ limit: '9mb' }), content = express.json({ limit: '2mb' });
+  return (req, res, next) => (/^\/api\/public\/(bookings\/[^/]+\/proof|me\/partner\/profile)$/.test(req.path) ? docs : req.path.startsWith('/api/content') ? content : small)(req, res, next);
 };
 
 function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-vars
@@ -46,4 +57,4 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
   res.status(500).json({ error: 'Something went wrong.' });
 }
 
-module.exports = { asyncHandler, securityHeaders, rateLimit, authenticate, tokenOf, bodyLimits, errorHandler };
+module.exports = { asyncHandler, securityHeaders, rateLimit, authenticate, customer, tokenOf, bodyLimits, errorHandler };

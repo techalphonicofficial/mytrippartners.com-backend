@@ -16,7 +16,13 @@ test('website data → DTOs → website data is lossless', () => {
   const d = fromSiteModel(X), s = settingsFromSiteModel(X);
   const coupons = Object.entries(X.CONFIG.coupons).map(([code, c]) => ({ code, ...c, active: true }));
   const M = toSiteModel(d, { site: s.site, content: s.content, departures: X.DEPARTURES.map(([pkg, date]) => ({ pkg, date, status: 'Open' })), coupons });
-  for (const k of Object.keys(X)) assert.deepStrictEqual(JSON.parse(JSON.stringify(M[k])), X[k], k);
+  /* CONFIG keys added after the legacy site (booking settings) are not in the seed */
+  const { booking, ...cfg } = M.CONFIG;
+  assert.ok(booking && booking.advancePct > 0);
+  for (const k of Object.keys(X)) assert.deepStrictEqual(JSON.parse(JSON.stringify(k === 'CONFIG' ? cfg : M[k])), X[k], k);
+  /* every seeded departure is listed for booking, with the package price as the double-sharing price */
+  assert.equal(M.DEPS.length, X.DEPARTURES.filter(([pkg]) => M.PKG.some(p => p.id === pkg)).length);
+  const d0 = M.DEPS[0], p0 = M.PKG.find(p => p.id === d0.pkg); assert.equal(d0.prices.double, p0.price);
 });
 
 test('validation rejects HTML, bad ids, bad references and wrong types', () => {

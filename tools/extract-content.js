@@ -7,7 +7,7 @@ const vm = require('vm'), fs = require('fs'), path = require('path');
 const SRC = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'legacy', 'website-source', 'src'));
 const OUT = path.resolve(process.argv[3] || path.join(__dirname, '..', 'src', 'db', 'seeds', 'content.json'));
 const FILES = ['data.js', 'places-data.js', 'weekend-data.js', 'festive-data.js', 'packages2-data.js', 'app.js', 'extra.js', 'detail.js', 'partner.js', 'system.js', 'improve.js', 'design.js', 'places.js', 'video.js', 'home2.js', 'weekend.js', 'header2.js', 'festive.js', 'partner2.js', 'polish.js', 'fit.js', 'next.js', 'api.js', 'qr-lib.js', 'payproof.js', 'seo.js'];
-const NAMES = ['CONFIG', 'DEST', 'THEMES', 'PKG', 'VISA', 'VISA_X', 'SERVICES', 'SVC_DETAIL', 'STATIC', 'DEPARTURES', 'GUIDES', 'STATES', 'PLACES', 'CATS', 'BUDDIES', 'PFAQ', 'PFAQ2', 'REELS', 'SHOWREEL', 'LONG_WEEKENDS', 'HS_HINTS'];
+const NAMES = ['CONFIG', 'DEST', 'THEMES', 'PKG', 'VISA', 'VISA_X', 'SERVICES', 'SVC_DETAIL', 'STATIC', 'DEPARTURES', 'GUIDES', 'STATES', 'PLACES', 'CATS', 'REELS', 'SHOWREEL', 'LONG_WEEKENDS', 'HS_HINTS'];
 
 const code = FILES.map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n;\n') + `;globalThis.__X={${NAMES.join(',')}}`;
 const noop = () => {};

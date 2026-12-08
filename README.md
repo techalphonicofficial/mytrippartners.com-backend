@@ -15,7 +15,7 @@ Next.js app in [`../client`](../client), which reads all its content from this A
 | **Packages & prices** | All 76 website packages. Override the live price, tag, early-bird % and seats (festive trips), or switch off online booking (the site then shows **Enquire** instead) |
 | **Coupons** | Codes, % discount, "departures within N days" rule, validity date, on/off. The website checks every code against this list |
 | **Reviews** | Add genuine customer reviews and Publish or Hide them. Published reviews appear on the home page |
-| **Travel Partner** | Moderate profiles (Verify / Reject / Hide), partner requests and joint-booking proposals. Turn an agreed proposal into a booking |
+| **Trip Partner** | Solo travellers on a fixed departure find a partner: partner pool, requests, matches and their predefined chat, profile approval (ID seen by admin / operations only), rules and chat messages |
 | **Staff & roles** | Admin / Sales / Operations accounts, activate or deactivate staff, reset passwords |
 | **Site settings** | Phone, WhatsApp, email, address, working hours and the announcement bar. Changes show on the website without a rebuild |
 | **Activity log** | Who did what and when (logins, edits, exports, website submissions) |
@@ -26,7 +26,7 @@ Next.js app in [`../client`](../client), which reads all its content from this A
 |---|---|
 | Admin | Everything |
 | Sales | Read and edit leads and bookings; read everything else |
-| Operations | Bookings, departures, packages, coupons, reviews and Travel Partner; read leads |
+| Operations | Bookings, departures, packages, coupons, reviews and Trip Partner; read leads |
 
 ## Run it
 
@@ -64,12 +64,22 @@ Code layout and design: see [../ARCHITECTURE.md](../ARCHITECTURE.md).
 | `BACKUP_DIR` | `backups/` | Where `npm run backup` writes |
 | `TRUST_PROXY` | loopback | Express trust-proxy setting (Nginx on the same machine) |
 | `LOG_LEVEL` | info | debug / info / warn / error |
+> **Razorpay, email (SMTP), WhatsApp and test mode can be set in the dashboard: Admin → Payment & email setup** (admin only; secrets stored encrypted with `SECRETS_KEY`, or a key file `DATA_DIR/.integrations.key` created on first save — back it up with the database). A value saved there wins; a blank one falls back to the variables below.
+
+| `PAYMENT_MODE` | — | `test` = test mode: no email, WhatsApp or SMS leaves the server; every message and login code is kept in the dashboard (Admin → Notifications) and the login code is shown on the website. **Never set on the live server.** |
+| `SITE_URL` | `NEXT_URL` | Public website address used in links inside emails / messages (e.g. `https://www.trippartner.com`) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | — / 587 / off | Email server. Without a server (here or in the dashboard) emails are "Skipped" in the outbox |
+| `SECRETS_KEY` | — | Optional: key that encrypts the secrets saved in Admin → Payment & email setup. Without it a random key file is kept in `DATA_DIR` |
+| `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | — | Email login and sender address |
+| `WHATSAPP_TOKEN` / `WHATSAPP_PHONE_ID` | — | WhatsApp Cloud API (Meta). Messages go out only when both are set **and** WhatsApp is turned on in Site settings |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | — | Online payments through Razorpay. Live only when both are set and `PAYMENT_MODE` is not `test`; otherwise the website shows a test dialog (Success / Fail) and no money moves |
+| `RAZORPAY_WEBHOOK_SECRET` | — | Secret of the Razorpay webhook pointing at `/api/public/razorpay/webhook` (events: payment.captured, order.paid, payment.failed, refund.processed, refund.failed). Confirms payments even if the customer closes the browser |
 
 ## How the website works now
 
 - **All website content is in MySQL** and editable in **Dashboard → Website content**: destinations, packages (day-wise
   itinerary, themes, weekend/festive details), themes, states, places, place categories, travel guides, visa countries,
-  services, FAQ/policy pages, feature FAQs, video reels, long weekends, sample travel partners and site configuration.
+  services, FAQ/policy pages, video reels, long weekends and site configuration.
 - **The website (Next.js, `../client`) renders pages from `GET /api/public/site`**: all published content plus
   `Packages & prices` overrides, departures, coupons, reviews, site settings, SEO overrides and the generated pSEO pages,
   cached with a content version (ETag; `GET /api/public/site/version`).
@@ -82,19 +92,27 @@ Code layout and design: see [../ARCHITECTURE.md](../ARCHITECTURE.md).
 **Public** (called by the website, rate-limited)
 - `POST /api/public/leads`, `POST /api/public/bookings`, `GET /api/public/booking/:ref?phone=`
 - `POST /api/public/bookings/:ref/proof` (payment proof)
-- `POST /api/public/partners`, `POST /api/public/partners/:id/docs`, `GET /api/public/partners/:id/photo`
-- `POST /api/public/partner-requests`, `POST /api/public/proposals`, `POST /api/public/coupon`, `GET /api/public/catalog`
+- `POST /api/public/coupon`, `GET /api/public/catalog`
+- Online payment (logged-in customer, or ref + `phone`): `GET /api/public/pay/:ref/options`, `POST /api/public/pay/order` (purpose advance | full | balance | both),
+  `POST /api/public/pay/verify` (Razorpay checkout), `POST /api/public/pay/test` (test mode only), `POST /api/public/razorpay/webhook`
+- Trip Partner (logged-in customer): `GET /api/public/partner-counts?pkg=`, `GET /api/public/me/partner/:ref`, `POST /api/public/me/partner/profile`,
+  `POST /api/public/me/partner/:ref/(join|leave|request|shift)`, `POST /api/public/me/partner/requests/:id/(respond|withdraw)`,
+  `GET/POST /api/public/me/partner/chat/:match`, `POST /api/public/me/partner/watch`
 - Not rate-limited (read by the website server): `GET /api/public/site` (all website data), `GET /api/public/site/version`,
   `GET /api/public/redirects`, `POST /api/public/redirects/hit`
 
 **Staff** (login cookie or Bearer token)
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/password`
 - Records: `GET/POST/PATCH/DELETE /api/:collection[/:id]` for `leads`, `bookings`, `departures`, `packages` (price overrides),
-  `coupons`, `partners`, `partner_requests`, `proposals`, `reviews`, `staff`, `settings`, `activity`, `seo_pages`,
+  `coupons`, `reviews`, `staff`, `settings`, `activity`, `seo_pages`,
   `seo_templates`, `redirects`; `GET /api/export/:collection.csv`
 - Website content: `GET /api/content/_types` (field metadata + image list), `GET/POST /api/content/:type`,
   `GET/PATCH/DELETE /api/content/:type/:id`, `POST /api/content/:type/_reorder {ids}`
-- Payments: `POST /api/bookings/:ref/proofs/:pid/decision`, files under `/api/payment-proofs/…` and `/api/partner-docs/…`
+- Payments: `POST /api/bookings/:ref/proofs/:pid/decision`, files under `/api/payment-proofs/…`;
+  `GET /api/payments/unpaid` (call list), `GET /api/payments/booking/:ref` (orders + refund suggestion),
+  `POST /api/payments/booking/:ref/refund` (admin / ops), `POST /api/payments/run-timeline` (admin; also runs every hour)
+- Trip Partner: `GET /api/trip-partner`, `POST /api/trip-partner/profiles/:id/decision`, `GET /api/trip-partner/profiles/:id/(id-doc|photo)`,
+  `POST /api/trip-partner/pool/:id/remove`, `GET /api/trip-partner/matches/:id/chat`
 - SEO: `GET /api/seo/data`, `POST /api/seo/publish` (refreshes the website and records the report)
 
 ## Maintenance
@@ -112,8 +130,8 @@ Code layout and design: see [../ARCHITECTURE.md](../ARCHITECTURE.md).
 2. Replace the placeholder phone and WhatsApp numbers in **Site settings**.
 3. Use HTTPS only and set `SITE_ORIGIN` to your real domain(s).
 4. Set up daily database backups.
-5. Payments: the dashboard *records* payments. To take money online, connect a payment gateway (Razorpay, PayU or CCAvenue) and post its webhook into the booking's payments.
-6. Travel Partner: do ID verification (for example DigiLocker) before marking a profile **Verified**. Arrange room sharing only when both travellers have agreed in writing.
+5. Payments: in **Admin → Payment & email setup** save the Razorpay keys and webhook secret (Check keys), the SMTP details (Send test email), and switch the mode to Live (remove `PAYMENT_MODE=test` from the .env too), and make one small real payment and refund. Check the balance timeline and the cancellation refund rules in **Site settings → Bookings & seats**.
+6. Trip Partner: check the ID before approving a profile (Trip Partner → Settings → "Admin approval" makes every new profile wait for review). Contact details are never shared between travellers.
 7. Publish only genuine reviews, with the customer's permission.
 8. Have the privacy policy updated for storing customer data (DPDP Act 2023), and keep access limited by role.
 

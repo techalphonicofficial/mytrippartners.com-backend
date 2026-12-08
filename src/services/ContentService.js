@@ -107,7 +107,7 @@ const ContentService = {
       config: { phone: site?.phone || '', whatsapp: site?.whatsapp || '', email: site?.email || '', support: site?.support || '', address: site?.address || '', hours: site?.hours || '', domain: site?.domain || 'www.trippartner.com' },
       themes: c.themes.map(t => ({ id: t.id, name: t.name })),
       dests: m.DEST.map(d => ({ id: d.id, name: d.name, short: d.short, type: d.type, region: d.region, price: d.price, img: d.img, best: d.best, hl: d.hl, about: d.about, air: d.air })),
-      packages: m.PKG.map(p => ({ id: p.id, title: p.title, dest: p.dest, destName: (D.get(p.dest) || {}).name, type: (D.get(p.dest) || {}).type, n: p.n, price: p.price, img: p.img, themes: p.themes, tag: p.tag || '', route: p.route || '', fx: p.fx || null, wk: p.wk ? { km: p.wk.km } : null })),
+      packages: m.PKG.map(p => ({ id: p.id, title: p.title, dest: p.dest, destName: (D.get(p.dest) || {}).name, type: (D.get(p.dest) || {}).type, n: p.n, price: p.price, img: p.img, themes: p.themes, tag: p.tag || '', route: p.route || '', fx: p.fx || null, wk: p.wk ? { km: p.wk.km } : null, pa: !!p.pa })),
       departures: departures.filter(d => d.status !== 'Cancelled').map(d => ({ pkg: d.pkg, date: d.date })),
       coupons: coupons.filter(k => k.active).map(k => ({ code: k.code, pct: k.pct, maxDays: k.maxDays, desc: k.desc })),
       seoPages: pagesMeta || [],

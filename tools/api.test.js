@@ -23,7 +23,11 @@ test('login', async () => {
 test('website lead + booking reach the dashboard', async () => {
   assert.equal((await j('POST', '/api/public/leads', { name: 'A', phone: '123' })).s, 400);
   const l = await j('POST', '/api/public/leads', { name: 'Asha', phone: '9876543210', subject: 'Goa' }); assert.ok(l.b.id);
-  const b = await j('POST', '/api/public/bookings', { name: 'Asha', phone: '9876543210', pkg: 'goa-getaway', total: 30000, adv: 7500 }); assert.match(b.b.ref, /^TP\d{2}/);
+  const date = new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10);
+  assert.equal((await j('POST', '/api/public/bookings', { name: 'Asha', phone: '9876543210', pkg: 'goa-getaway' })).s, 400); /* a date is required */
+  /* the price is worked out by the server: the total sent by the browser is ignored (8,999 → 9,000 std × 2 + 5% GST) */
+  const b = await j('POST', '/api/public/bookings', { name: 'Asha', phone: '9876543210', pkg: 'goa-getaway', date, ad: 2, total: 1, adv: 1 }); assert.match(b.b.ref, /^TP\d{2}/);
+  assert.equal(b.b.total, 18900); assert.equal(b.b.adv, 3800);
   const st = await j('GET', `/api/public/booking/${b.b.ref}?phone=9876543210`); assert.equal(st.b.status, 1);
   assert.equal((await j('GET', `/api/public/booking/${b.b.ref}?phone=9000000000`)).s, 404);
   assert.ok((await j('GET', '/api/leads', null, H)).b.some(x => x.name === 'Asha'));
@@ -43,23 +47,10 @@ test('roles', async () => {
   assert.equal((await j('PATCH', '/api/settings/site', { phone: 'x' }, S)).s, 403);
   assert.equal((await j('DELETE', '/api/leads/x', null, S)).s, 403);
 });
-test('partner photo + ID upload, staff-only view, deleted after decision', async () => {
-  const img = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex').toString('base64');
-  const p = await j('POST', '/api/public/partners', { name: 'Riya', phone: '9876543210', age: 26, idType: 'pan', idLast4: '1234', styles: ['Snow'] });
-  assert.ok(p.b.id);
-  assert.equal((await j('POST', `/api/public/partners/${p.b.id}/docs`, { photo: img })).s, 400);
-  assert.equal((await j('POST', `/api/public/partners/${p.b.id}/docs`, { photo: img, idFront: img, selfie: img })).s, 200);
-  assert.equal((await j('POST', `/api/public/partners/${p.b.id}/docs`, { photo: img, idFront: img, selfie: img })).s, 403);
-  const doc = await fetch(`${base}/api/partner-docs/${p.b.id}/idFront.png`); assert.equal(doc.status, 401);
-  const ok = await fetch(`${base}/api/partner-docs/${p.b.id}/idFront.png`, { headers: H }); assert.equal(ok.status, 200);
-  assert.equal((await fetch(`${base}/api/public/partners/${p.b.id}/photo`)).status, 404);
-  await j('PATCH', `/api/partners/${p.b.id}`, { status: 'Verified' }, H);
-  assert.equal((await fetch(`${base}/api/partner-docs/${p.b.id}/idFront.png`, { headers: H })).status, 404);
-  assert.equal((await fetch(`${base}/api/public/partners/${p.b.id}/photo`)).status, 200);
-});
 test('payment proof: submit, validation, duplicate UTR, approve → payment + receipt + stage, reject', async () => {
   const img = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex').toString('base64');
-  const b = await j('POST', '/api/public/bookings', { name: 'Ravi Kumar', phone: '9812345678', pkg: 'goa-getaway', total: 40000, adv: 10000 }); const ref = b.b.ref;
+  const b = await j('POST', '/api/public/bookings', { name: 'Ravi Kumar', phone: '9812345678', pkg: 'goa-getaway', date: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10), ad: 4 }); const ref = b.b.ref;
+  assert.equal(b.b.total, 37800); /* 4 × 9,000 + 5% GST; advance 20% = 7,600 */
   const d = new Date().toISOString().slice(0, 10), base0 = { phone: '9812345678', amount: 10000, mode: 'UPI', utr: '123456789012', paidAt: d, file: img };
   assert.equal((await j('POST', `/api/public/bookings/${ref}/proof`, { ...base0, phone: '9000000000' })).s, 404);
   assert.equal((await j('POST', `/api/public/bookings/${ref}/proof`, { ...base0, utr: '12345' })).s, 400);
@@ -75,11 +66,51 @@ test('payment proof: submit, validation, duplicate UTR, approve → payment + re
   assert.equal(ap.b.status, 3); assert.equal(ap.b.payments[0].amount, 10000); assert.match(ap.b.payments[0].receipt, /^TPR-/);
   assert.equal((await j('POST', `/api/bookings/${ref}/proofs/${pr.id}/decision`, { action: 'reject', reason: 'x' }, H)).s, 400);
   const st = (await j('GET', `/api/public/booking/${ref}?phone=9812345678`)).b; assert.equal(st.paid, 10000); assert.equal(st.proofs[0].status, 'Approved'); assert.ok(st.proofs[0].receipt);
-  const p2 = await j('POST', `/api/public/bookings/${ref}/proof`, { ...base0, amount: 30000, mode: 'Bank transfer', utr: 'HDFCN52026101912' }); assert.equal(p2.s, 200);
+  const p2 = await j('POST', `/api/public/bookings/${ref}/proof`, { ...base0, amount: 20000, mode: 'Bank transfer', utr: 'HDFCN52026101912' }); assert.equal(p2.s, 200);
   assert.equal((await j('POST', `/api/bookings/${ref}/proofs/${p2.b.id}/decision`, { action: 'reject' }, H)).s, 400);
   const rj = await j('POST', `/api/bookings/${ref}/proofs/${p2.b.id}/decision`, { action: 'reject', reason: 'Amount not received yet' }, H); assert.equal(rj.s, 200);
   assert.equal((await j('GET', `/api/public/booking/${ref}?phone=9812345678`)).b.proofs[1].reason, 'Amount not received yet');
-  assert.equal((await j('POST', `/api/public/bookings/${ref}/proof`, { ...base0, amount: 30000, mode: 'Bank transfer', utr: 'HDFCN52026101912' })).s, 200); /* rejected UTR can be re-submitted */
+  assert.equal((await j('POST', `/api/public/bookings/${ref}/proof`, { ...base0, amount: 20000, mode: 'Bank transfer', utr: 'HDFCN52026101912' })).s, 200); /* rejected UTR can be re-submitted */
+});
+test('departures: live seats, seat lock, server price, seat hold, guards', async () => {
+  const img = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex').toString('base64');
+  const pkg = 'kashmir-paradise', date = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  const dp = await j('POST', '/api/departures', { pkg, date, seats: 3, booked: 0, status: 'Open', pDouble: 10000, pSolo: 15000, pTriple: '', partner: 'on' }, H); assert.equal(dp.s, 200);
+  const id = dp.b.id, list = async () => (await j('GET', `/api/public/departures?pkg=${pkg}`)).b.find(x => x.id === id);
+  let x = await list();
+  assert.equal(x.left, 3); assert.equal(x.bookable, true); assert.deepEqual(x.prices, { double: 10000, solo: 15000 }); assert.equal(x.partner, true); assert.ok(x.end > x.date);
+  const bk = { name: 'ZZ Test', phone: '9876500001', pkg, dep: id, sharing: 'double', ad: 2, total: 1, adv: 1 };
+  const r1 = await j('POST', '/api/public/bookings', bk); assert.equal(r1.s, 200);
+  assert.equal(r1.b.total, 21000); assert.equal(r1.b.adv, 4200); assert.ok(r1.b.holdUntil > Date.now()); /* 2 × 10,000 + 5% GST; 20% advance */
+  assert.equal((await list()).left, 1);
+  assert.equal((await j('POST', '/api/public/bookings', bk)).s, 409); /* 2 seats asked, 1 left */
+  assert.equal((await j('POST', '/api/public/bookings', { ...bk, ad: 1, sharing: 'triple' })).s, 400); /* not offered on this departure */
+  assert.equal((await j('POST', '/api/public/bookings', { ...bk, ad: 1, ch: 1 })).s, 400); /* group departures are adults only */
+  assert.equal((await j('POST', '/api/public/bookings', { ...bk, dep: '', date })).s, 400); /* the package runs on fixed departures */
+  /* two customers at once for the last seat: exactly one gets it */
+  const both = await Promise.all([2, 3].map(n => j('POST', '/api/public/bookings', { ...bk, ad: 1, sharing: 'solo', phone: '987650000' + n })));
+  assert.deepEqual(both.map(r => r.s).sort(), [200, 409]); assert.equal(both.find(r => r.s === 200).b.total, 15750);
+  x = await list(); assert.equal(x.left, 0); assert.equal(x.status, 'Sold out'); assert.equal(x.bookable, false);
+  /* dashboard: seat columns; seats cannot go below what is taken; a departure with bookings cannot be deleted */
+  const a = (await j('GET', `/api/departures/${id}`, null, H)).b; assert.equal(a.taken, 3); assert.equal(a.held, 3); assert.equal(a.state, 'Sold out');
+  assert.equal((await j('PATCH', `/api/departures/${id}`, { seats: 2 }, H)).s, 400);
+  assert.equal((await j('DELETE', `/api/departures/${id}`, null, H)).s, 400);
+  /* an expired seat hold frees the seats … */
+  await j('PATCH', `/api/bookings/${r1.b.ref}`, { holdUntil: Date.now() - 1000 }, H);
+  assert.equal((await list()).left, 2);
+  /* … and a payment proof sent while seats are free keeps them for good */
+  const today = new Date().toISOString().slice(0, 10);
+  const p = await j('POST', `/api/public/bookings/${r1.b.ref}/proof`, { phone: '9876500001', amount: 4200, mode: 'UPI', utr: '555566667777', paidAt: today, file: img });
+  assert.equal(p.s, 200); assert.equal(p.b.booking.holdUntil, null); assert.equal((await list()).left, 0);
+  /* cancelling frees the seats; restoring needs them again */
+  await j('PATCH', `/api/bookings/${r1.b.ref}`, { cancelled: true }, H); assert.equal((await list()).left, 2);
+  await j('POST', '/api/public/bookings', { ...bk, ad: 1, sharing: 'solo', phone: '9876500009' });
+  assert.equal((await j('PATCH', `/api/bookings/${r1.b.ref}`, { cancelled: false }, H)).s, 409); /* only 1 seat free now */
+  /* a closed departure takes no website bookings */
+  await j('PATCH', `/api/departures/${id}`, { status: 'Closed', seats: 10 }, H);
+  x = await list(); assert.equal(x.status, 'Closed'); assert.equal((await j('POST', '/api/public/bookings', { ...bk, ad: 1 })).s, 409);
+  /* the website data lists it, with the departure's prices */
+  const s = await site(); const w = s.model.DEPS.find(d => d.id === id); assert.equal(w.prices.solo, 15000); assert.equal(w.open, false); assert.equal(w.partner, true);
 });
 test('SEO: templates seeded, overrides, redirects validation, catalog carries overrides', async () => {
   const t = await j('GET', '/api/seo_templates', null, H); assert.ok(t.b.length >= 5);
@@ -104,7 +135,7 @@ test('SEO: templates seeded, overrides, redirects validation, catalog carries ov
 test('website data API: everything the Next.js site renders from', async () => {
   const r = await fetch(base + '/api/public/site'); assert.equal(r.status, 200); const etag = r.headers.get('etag'); assert.ok(etag);
   const s = await r.json();
-  for (const k of ['CONFIG', 'DEST', 'THEMES', 'PKG', 'STATIC', 'GUIDES', 'STATES', 'PLACES', 'BUDDIES', 'REELS']) assert.ok(s.model[k], 'model has ' + k);
+  for (const k of ['CONFIG', 'DEST', 'THEMES', 'PKG', 'STATIC', 'GUIDES', 'STATES', 'PLACES', 'REELS']) assert.ok(s.model[k], 'model has ' + k);
   const pkg = s.model.PKG.find(p => p.id === 'kashmir-paradise'); assert.equal(pkg.title, 'Kashmir Paradise'); assert.ok(pkg.plan && pkg.plan.length >= 5);
   assert.ok(s.model.PKG.length > 100); assert.ok(Array.isArray(s.blocked)); assert.ok(Array.isArray(s.reviews));
   /* unchanged content: 304 for the same version; the version document matches */

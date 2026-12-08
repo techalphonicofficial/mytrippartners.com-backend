@@ -14,6 +14,7 @@ module.exports = async conn => {
   const data = fromSiteModel(X);
   for (const type of ORDER) {
     const repo = contentRepos[type];
+    if (!repo || !data[type]) continue; /* faqs + samplePartners (old Travel Partner) were removed */
     if (await repo.count(conn)) continue;
     for (const dto of data[type]) await repo.create(dto, conn);
   }
