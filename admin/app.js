@@ -68,7 +68,15 @@ const PERM = {
 const can = (col, op) => { if (!ME) return false; const p = PERM[ME.role]; if (p === '*') return true; return !!(p && p[col] && p[col].includes(op)); };
 const LEAD_ST = ['New', 'Contacted', 'Quoted', 'Won', 'Lost'];
 const STAGES = ['Requested', 'Hotels confirmed', 'Advance paid', 'Vouchers sent', 'Trip completed'];
-const DEP_ST = ['Open', 'Filling fast', 'Sold out', 'Cancelled'];
+/* departure status set by staff; Filling fast / Sold out / Booking closed are worked out by the server (d.state) */
+const DEP_ST = [['Open', 'Open — takes bookings'], ['Closed', 'Closed — no new bookings'], ['Cancelled', 'Cancelled']];
+const SHARING = [['double', 'Double', 'pDouble'], ['triple', 'Triple', 'pTriple'], ['quad', 'Quad', 'pQuad'], ['solo', 'Solo room', 'pSolo']];
+const SHARING_LABEL = { double: 'Double sharing', triple: 'Triple sharing', quad: 'Quad sharing', solo: 'Solo room' };
+const depTaken = d => (d.taken != null ? +d.taken : +d.booked || 0); /* live: offline + website seats (demo data: booked only) */
+const depState = d => d.state || d.status;
+const depLabel = d => d ? `${fmtD(d.date)}${d.end ? ' – ' + fmtD(d.end) : ''}` : '—';
+/* seat hold of a website booking on a departure */
+const holdChip = b => !b.dep || b.cancelled ? '' : b.holdUntil == null ? `<span class="st ok">${ic('check')}Seats confirmed</span>` : b.holdUntil > Date.now() ? `<span class="st warn">${ic('clock')}Seats held till ${new Date(b.holdUntil).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span>` : `<span class="st bad">${ic('x')}Seat hold expired</span>`;
 const PARTNER_ST = ['Verification pending', 'Verified', 'Rejected', 'Hidden'];
 const REQ_ST = ['Awaiting response', 'Accepted', 'Declined', 'Closed'];
 const PROP_ST = ['Waiting for partner', 'Both agreed', 'Converted to booking', 'Declined'];
@@ -76,7 +84,7 @@ const REV_ST = ['Pending', 'Published', 'Hidden'];
 const PAY_MODES = ['UPI', 'Bank transfer', 'Card', 'Cash', 'Cheque'];
 const SOURCES = ['Website enquiry', 'Plan My Trip', 'Booking form', 'WhatsApp', 'Phone call', 'Walk-in', 'Travel Partner', 'Referral', 'Website'];
 const HOTEL = { std: 'Standard (3★)', dlx: 'Deluxe (4★)', prm: 'Premium (5★)' };
-const stClass = s => ({ New: 'new', Contacted: 'mid', Quoted: 'warn', Won: 'ok', Lost: 'bad', Open: 'ok', 'Filling fast': 'warn', 'Sold out': 'mid', Cancelled: 'bad', 'Verification pending': 'warn', Verified: 'ok', Rejected: 'bad', Hidden: '', 'Awaiting response': 'warn', Accepted: 'ok', Declined: 'bad', Closed: '', 'Waiting for partner': 'warn', 'Both agreed': 'new', 'Converted to booking': 'ok', Pending: 'warn', Published: 'ok', Active: 'ok', Inactive: '' }[s] || '');
+const stClass = s => ({ New: 'new', Contacted: 'mid', Quoted: 'warn', Won: 'ok', Lost: 'bad', Open: 'ok', 'Filling fast': 'warn', 'Sold out': 'mid', 'Booking closed': '', Cancelled: 'bad', 'Verification pending': 'warn', Verified: 'ok', Rejected: 'bad', Hidden: '', 'Awaiting response': 'warn', Accepted: 'ok', Declined: 'bad', Closed: '', 'Waiting for partner': 'warn', 'Both agreed': 'new', 'Converted to booking': 'ok', Pending: 'warn', Published: 'ok', Active: 'ok', Inactive: '' }[s] || '');
 const stIcon = c => ({ new: 'dot', ok: 'check', warn: 'clock', bad: 'x', mid: 'phone' }[c] || 'pause');
 const chip = s => { const c = stClass(s); return `<span class="st ${c}">${ic(stIcon(c))}${esc(s)}</span>`; };
 const stageChip = b => b.cancelled ? chip('Cancelled') : `<span class="st ${b.status >= 5 ? 'ok' : b.status >= 3 ? 'new' : 'warn'}">${ic(b.status >= 5 ? 'check' : b.status >= 3 ? 'dot' : 'clock')}${esc(STAGES[(b.status || 1) - 1])}</span>`;
@@ -435,7 +443,7 @@ PAGES.overview = async () => {
    </div>
    <div class="g3">
     <div class="card"><h3>${ic('clock')} Follow-ups due <span class="sp"></span><a href="#/leads">All leads</a></h3><div class="rows">${due.slice(0, 7).map(l => `<a href="#/leads/${esc(l.id)}"><span class="av" style="width:30px;height:30px;font-size:11px">${esc(initials(l.name))}</span><span class="sp"><b>${esc(l.name)}</b><small>${esc(l.subject)}</small></span>${l.followup < t ? `<span class="st bad">${ic('alert')}${-daysTo(l.followup)}d overdue</span>` : `<span class="st warn">${ic('clock')}Today</span>`}</a>`).join('') || '<p class="muted">No follow-ups due. 🎉</p>'}</div></div>
-    <div class="card"><h3>${ic('cal')} Departures · next 30 days <span class="sp"></span><a href="#/departures">All</a></h3><div class="rows">${deps.slice(0, 7).map(d => { const f = d.seats ? d.booked / d.seats : 0; return `<a href="#/departures/${esc(d.id)}"><span class="date"><b>${new Date(d.date + 'T00:00:00').getDate()}</b><small>${new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short' })}</small></span><span class="sp"><b>${esc(pkgTitle(d.pkg, d.pkgTitle))}</b><small class="num">${d.booked}/${d.seats} seats booked</small></span><span class="meter ${f >= .75 ? 'hi' : ''}" style="width:70px"><i style="width:${Math.round(f * 100)}%"></i></span></a>`; }).join('') || '<p class="muted">No departures in the next 30 days.</p>'}</div></div>
+    <div class="card"><h3>${ic('cal')} Departures · next 30 days <span class="sp"></span><a href="#/departures">All</a></h3><div class="rows">${deps.slice(0, 7).map(d => { const f = d.seats ? depTaken(d) / d.seats : 0; return `<a href="#/departures/${esc(d.id)}"><span class="date"><b>${new Date(d.date + 'T00:00:00').getDate()}</b><small>${new Date(d.date + 'T00:00:00').toLocaleDateString('en-IN', { month: 'short' })}</small></span><span class="sp"><b>${esc(pkgTitle(d.pkg, d.pkgTitle))}</b><small class="num">${depTaken(d)}/${d.seats} seats taken</small></span><span class="meter ${f >= .75 ? 'hi' : ''}" style="width:70px"><i style="width:${Math.round(f * 100)}%"></i></span></a>`; }).join('') || '<p class="muted">No departures in the next 30 days.</p>'}</div></div>
     <div class="card"><h3>${ic('rupee')} Balance to collect <span class="sp"></span><a href="#/bookings">Bookings</a></h3><div class="rows">${bal.slice(0, 7).map(b => `<a href="#/bookings/${esc(b.id)}"><span class="sp"><b>${esc(b.name)}</b><small>${esc(b.id)} · travels ${fmtD(b.date)}</small></span><b class="num">${inr(b.total - paid(b))}</b></a>`).join('') || '<p class="muted">No balances due for trips in the next 30 days.</p>'}</div></div>
    </div>
    <div class="g2">
@@ -530,7 +538,7 @@ PAGES.bookings = async id => {
      ${table({ id: 'bookings', rows, open: r => r.id, empty: 'No bookings here.', cols: [
        { k: 'id', label: 'Ref', sort: true, html: r => `<b class="num">${esc(r.id)}</b><small>${ago(r.created)}</small>` },
        { k: 'name', label: 'Lead traveller', sort: true, html: r => `<b>${esc(r.name)}</b><small class="num">${esc(r.phone)}</small>` },
-       { k: 'pkg', label: 'Package', sort: r => pkgTitle(r.pkg, r.pkgTitle), html: r => `<span class="pkgc">${pkgImg(r.pkg)}<span><b>${esc(pkgTitle(r.pkg, r.pkgTitle))}</b><small>${esc(HOTEL[r.hotel] || '')}</small></span></span>` },
+       { k: 'pkg', label: 'Package', sort: r => pkgTitle(r.pkg, r.pkgTitle), html: r => `<span class="pkgc">${pkgImg(r.pkg)}<span><b>${esc(pkgTitle(r.pkg, r.pkgTitle))}</b><small>${esc(r.dep ? SHARING_LABEL[r.sharing] || r.sharing || '' : HOTEL[r.hotel] || '')}</small></span></span>` },
        { k: 'date', label: 'Departure', sort: true, html: r => `<span class="num">${fmtD(r.date)}</span>${r.date >= today() && !r.cancelled && r.status < 5 ? `<small>in ${daysTo(r.date)} days</small>` : ''}` },
        { k: 'pax', label: 'Pax', cls: 'r', sort: r => (+r.ad || 0) + (+r.ch || 0), html: r => `<span class="num">${(+r.ad || 0) + (+r.ch || 0) + (+r.inf || 0)}</span>` },
        { k: 'total', label: 'Total', cls: 'r', sort: true, html: r => `<b class="num">${inr(r.total)}</b>` },
@@ -546,21 +554,30 @@ PAGES.bookings = async id => {
   PAGES.bookings.redraw = draw; draw();
   if (id) bookingDrawer(id, draw);
 };
-function bookingForm(pre) {
+async function bookingForm(pre) {
+  if (!DATA.departures) await load('departures').catch(() => {});
+  let advPct = 20; try { advPct = +(await api.get('settings', 'site')).advancePct || 20; } catch (e) { /* default */ }
   const pk = PK(pre.pkg);
+  const depsOf = id => (DATA.departures || []).filter(d => d.pkg === id && d.status !== 'Cancelled' && d.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
+  const depOptions = id => `<option value="">No fixed departure — custom date</option>${depsOf(id).map(d => `<option value="${esc(d.id)}">${esc(depLabel(d))}${d.left != null ? ' · ' + d.left + ' seats left' : ''}</option>`).join('')}`;
   openDrawer(pre.leadId ? 'Convert lead to booking' : 'New booking', `<form id="bfm" class="fg">
     <label class="fld full"><span>Package *</span><select name="pkg" required><option value="">Choose a package</option>${CAT.packages.map(p => `<option value="${esc(p.id)}" ${p.id === pre.pkg ? 'selected' : ''}>${esc(p.title)} · ${p.n}N · ${inr(p.price)}</option>`).join('')}</select></label>
-    ${fld('Departure date *', 'date', pre.date || addDays(today(), 30), 'date', 'required')}${sel('Hotel category', 'hotel', Object.entries(HOTEL), pre.hotel || 'dlx')}
+    <label class="fld full"><span>Departure</span><select name="dep">${depOptions(pre.pkg)}</select></label>
+    ${fld('Departure date *', 'date', pre.date || addDays(today(), 30), 'date', 'required')}${sel('Hotel category', 'hotel', Object.entries(HOTEL), pre.hotel || 'dlx')}${sel('Room sharing', 'sharing', SHARING.map(([k, l]) => [k, l]), 'double')}
     ${fld('Adults', 'ad', pre.ad || 2, 'number', 'min="1" max="50"')}${fld('Children', 'ch', pre.ch || 0, 'number', 'min="0" max="20"')}
     ${fld('Lead traveller *', 'name', pre.name || '', 'text', 'required')}${fld('Mobile *', 'phone', pre.phone || '', 'tel', 'required')}${fld('Email', 'email', pre.email || '')}${fld('Starting city', 'from', pre.from || 'Delhi')}
-    ${fld('Quoted total (₹) *', 'total', pre.total || (pk ? pk.price * (pre.ad || 2) : ''), 'number', 'min="0" required')}${fld('Advance required (₹)', 'adv', pre.adv || '', 'number', 'min="0" placeholder="25% if blank"')}
+    ${fld('Quoted total (₹) *', 'total', pre.total || (pk ? pk.price * (pre.ad || 2) : ''), 'number', 'min="0" required')}${fld('Advance required (₹)', 'adv', pre.adv || '', 'number', `min="0" placeholder="${advPct}% if blank"`)}
     ${fld('Notes for operations', 'notes', '', 'textarea')}
     <div class="full acts"><button class="btn" type="submit">Create booking</button><button class="btn g" type="button" data-close>Cancel</button></div></form>`, root => {
     const f = $('#bfm', root);
     f.pkg.onchange = f.ad.oninput = () => { const p = PK(f.pkg.value); if (p) f.total.value = Math.round(p.price * ({ std: 1, dlx: 1.25, prm: 1.6 }[f.hotel.value] || 1) * (+f.ad.value || 1) + p.price * .5 * (+f.ch.value || 0)); };
     f.hotel.onchange = f.ch.oninput = f.pkg.onchange;
+    /* a fixed departure sets the date (and replaces the hotel category with room sharing) */
+    const depUi = () => { const on = !!f.dep.value, dd = on && (DATA.departures || []).find(d => d.id === f.dep.value); f.date.closest('label').hidden = on; f.date.required = !on; f.hotel.closest('label').hidden = on; f.sharing.closest('label').hidden = !on; if (dd) { f.date.value = dd.date; const pp = (dd.prices || {})[f.sharing.value]; if (pp) f.total.value = pp * (+f.ad.value || 1); } };
+    const pkgCh = f.pkg.onchange; f.pkg.onchange = () => { f.dep.innerHTML = depOptions(f.pkg.value); pkgCh(); depUi(); };
+    f.dep.onchange = f.sharing.onchange = depUi; f.ad.oninput = f.ch.oninput = f.hotel.onchange = () => { pkgCh(); depUi(); }; depUi();
     f.onsubmit = async e => { e.preventDefault(); const d = formData(f); if (!d.pkg || !d.name || digits(d.phone).length !== 10 || !d.total) return toast('Package, name, 10-digit mobile and total are required', true);
-      const total = +d.total, adv = +d.adv || Math.round(total * .25 / 100) * 100;
+      const total = +d.total, adv = +d.adv || Math.round(total * advPct / 100 / 100) * 100;
       try { const r = await api.create('bookings', { ...d, id: newRef(), pkgTitle: pkgTitle(d.pkg), total, adv, inf: 0, addons: [], pay: 'adv', coupon: '', status: 1, payments: [], staffNotes: [], cancelled: false, source: pre.leadId ? 'Lead ' + pre.leadId : 'Admin' });
         if (pre.leadId) await api.update('leads', pre.leadId, { status: 'Won', bookingRef: r.id }).catch(() => {});
         toast('Booking ' + r.id + ' created'); closeDrawer(); location.hash = '#/bookings/' + r.id; } catch (err) { fail(err); } };
@@ -568,12 +585,14 @@ function bookingForm(pre) {
 }
 async function bookingDrawer(id, redraw) {
   let b; try { b = await api.get('bookings', id); } catch (e) { return fail(e); }
-  const w = can('bookings', 'w'), pd = paid(b), bal = (+b.total || 0) - pd, p = PK(b.pkg);
+  if (b.dep && !(DATA.departures || []).some(d => d.id === b.dep)) await load('departures');
+  const w = can('bookings', 'w'), pd = paid(b), bal = (+b.total || 0) - pd, p = PK(b.pkg), dep = b.dep ? (DATA.departures || []).find(d => d.id === b.dep) || { date: b.date } : null;
+  const depOpts = b.dep ? (DATA.departures || []).filter(d => d.pkg === b.pkg && (d.id === b.dep || (d.status !== 'Cancelled' && d.date >= today()))).sort((x, y) => x.date.localeCompare(y.date)) : [];
   const msg = `Hi ${b.name.split(' ')[0]}, update on your TripPartner booking ${b.id} (${pkgTitle(b.pkg, b.pkgTitle)}, ${fmtD(b.date)}): ${b.cancelled ? 'cancelled' : STAGES[b.status - 1]}. ${bal > 0 ? 'Balance due: ' + inr(bal) + '.' : 'Fully paid — thank you!'}`;
   const refresh = async () => { await load('bookings'); redraw && redraw(); bookingDrawer(id, redraw); };
   dwClose = () => { setHash('#/bookings'); };
   openDrawer('Booking ' + b.id, `
-   <div class="pkgc">${pkgImg(b.pkg)}<span><b>${esc(pkgTitle(b.pkg, b.pkgTitle))}</b><small>${p ? `${p.n}N/${p.n + 1}D · ` : ''}${fmtD(b.date)} · ${esc(HOTEL[b.hotel] || b.hotel || '')}</small></span><span style="margin-left:auto">${stageChip(b)}</span></div>
+   <div class="pkgc">${pkgImg(b.pkg)}<span><b>${esc(pkgTitle(b.pkg, b.pkgTitle))}</b><small>${p ? `${p.n}N/${p.n + 1}D · ` : ''}${dep ? esc(depLabel(dep)) + ' · ' + esc(SHARING_LABEL[b.sharing] || b.sharing || '') : fmtD(b.date) + ' · ' + esc(HOTEL[b.hotel] || b.hotel || '')}</small></span><span style="margin-left:auto;display:grid;gap:4px;justify-items:end">${stageChip(b)}${holdChip(b)}</span></div>
    ${b.cancelled ? '<div class="notice" style="background:var(--red-soft)">This booking is cancelled.</div>' : `<div><div class="stepper" role="group" aria-label="Booking stage">${STAGES.map((s, i) => `<button type="button" class="${b.status > i + 1 ? 'done' : b.status === i + 1 ? 'cur' : ''}" data-stage="${i + 1}" ${w ? '' : 'disabled'} aria-pressed="${b.status === i + 1}"><i></i>${s}</button>`).join('')}</div></div>`}
    <div class="money"><div><small>Total</small><b class="num">${inr(b.total)}</b></div><div><small>Paid</small><b class="num" style="color:var(--green)">${inr(pd)}</b></div><div><small>Balance</small><b class="num" style="color:${bal > 0 ? 'var(--red)' : 'var(--green)'}">${inr(bal)}</b></div></div>
    <div class="acts"><a class="btn g sm" href="tel:+91${digits(b.phone)}">${ic('phone')} Call</a><a class="btn wa sm" href="${wa(b.phone, msg)}" target="_blank" rel="noopener">${ic('wa')} Send status on WhatsApp</a><button class="btn g sm" id="prt">Print summary</button></div>
@@ -582,7 +601,7 @@ async function bookingDrawer(id, redraw) {
     ${!b.cancelled && bal > 0 ? `<div class="acts" style="margin-top:10px"><a class="btn wa sm" href="${wa(b.phone, `Hi ${b.name.split(' ')[0]}, please pay ${inr(pd ? bal : Math.min(bal, b.adv || bal))} for your TripPartner booking ${b.id} by UPI or bank transfer and upload the payment screenshot here: ${payLink(b.id)}`)}" target="_blank" rel="noopener">${ic('wa')} Send payment link</a><button class="btn g sm" type="button" id="cpl">Copy payment link</button></div>` : ''}</div>
    <div class="sect"><h4>Payments</h4><ul class="tl">${(b.payments || []).map(x => `<li><b class="num">${inr(x.amount)}</b> · ${esc(x.mode)}${x.ref ? ' · ' + esc(x.ref) : ''}<small>${esc(x.by || '')} · ${fmtD(x.at)}</small></li>`).join('') || '<li class="muted">No payments recorded yet.</li>'}</ul>
     ${w && !b.cancelled ? `<form id="pf" class="fg">${fld('Amount (₹)', 'amount', bal > 0 ? (pd ? bal : Math.min(bal, b.adv || bal)) : '', 'number', 'min="1" required')}${sel('Mode', 'mode', PAY_MODES, 'UPI')}${fld('Reference / UTR', 'ref')}${fld('Date received', 'at', today(), 'date')}<div class="full acts"><button class="btn" type="submit">${ic('plus')} Record payment</button></div></form>` : ''}</div>
-   ${w ? `<form id="be" class="sect"><h4>Edit booking</h4><div class="fg">${fld('Departure date', 'date', b.date, 'date')}${sel('Hotel', 'hotel', Object.entries(HOTEL), b.hotel)}${fld('Adults', 'ad', b.ad, 'number', 'min="1"')}${fld('Children', 'ch', b.ch || 0, 'number', 'min="0"')}${fld('Total (₹)', 'total', b.total, 'number', 'min="0"')}${fld('Advance (₹)', 'adv', b.adv, 'number', 'min="0"')}${fld('Traveller names', 'names', b.names || '', 'textarea')}</div><div class="acts"><button class="btn" type="submit">Save</button></div></form>` : ''}
+   ${w ? `<form id="be" class="sect"><h4>Edit booking</h4><div class="fg">${b.dep ? sel('Departure', 'dep', depOpts.map(d => [d.id, depLabel(d) + (d.id === b.dep ? ' (current)' : d.left != null ? ' · ' + d.left + ' left' : '')]), b.dep) + sel('Room sharing', 'sharing', SHARING.map(([k, l]) => [k, l]), b.sharing) : fld('Departure date', 'date', b.date, 'date') + sel('Hotel', 'hotel', Object.entries(HOTEL), b.hotel)}${fld('Adults', 'ad', b.ad, 'number', 'min="1"')}${fld('Children', 'ch', b.ch || 0, 'number', 'min="0"')}${fld('Total (₹)', 'total', b.total, 'number', 'min="0"')}${fld('Advance (₹)', 'adv', b.adv, 'number', 'min="0"')}${fld('Traveller names', 'names', b.names || '', 'textarea')}</div><div class="acts"><button class="btn" type="submit">Save</button></div></form>` : ''}
    <div class="sect"><h4>Internal notes</h4>${w ? `<form id="nf" class="acts" style="flex-wrap:nowrap"><input name="text" placeholder="e.g. Hotel confirmed — voucher pending" aria-label="Add note"><button class="btn g" type="submit">Add</button></form>` : ''}<ul class="tl">${(b.staffNotes || []).slice().reverse().map(n => `<li>${esc(n.text)}<small>${esc(n.by)} · ${fmtDT(n.at)}</small></li>`).join('') || '<li class="muted">No notes yet.</li>'}</ul></div>
    ${w ? `<div class="sect"><div class="acts">${b.cancelled ? '<button class="btn g sm" id="cx" data-v="0">Restore booking</button>' : '<button class="btn d sm" id="cx" data-v="1">Cancel booking</button>'}${ME.role === 'admin' ? '<button class="btn d sm" id="del">Delete</button>' : ''}</div></div>` : ''}`, root => {
     $$('[data-stage]', root).forEach(btn => btn.onclick = async () => { try { await api.update('bookings', id, { status: +btn.dataset.stage, staffNotes: [...(b.staffNotes || []), { at: new Date().toISOString(), by: ME.name, text: 'Stage → ' + STAGES[btn.dataset.stage - 1] }] }); toast('Stage updated'); refresh(); } catch (e) { fail(e); } });
@@ -604,7 +623,7 @@ function printBooking(b) {
   const pd = paid(b);
   w.document.write(`<!doctype html><title>${esc(b.id)}</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:720px;margin:30px auto;color:#0f1d33}h1{font-size:22px}table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid #ddd}td:last-child{text-align:right}small{color:#5a6a80}</style>
    <img src="${location.href.replace(/#.*$/, '').replace(/[^/]*$/, '')}logo.png" height="44" alt="TripPartner"><h1>Booking summary — ${esc(b.id)}</h1><p><small>Generated ${new Date().toLocaleString('en-IN')} · not a tax invoice</small></p>
-   <table><tr><td>Package</td><td>${esc(pkgTitle(b.pkg, b.pkgTitle))}</td></tr><tr><td>Departure</td><td>${fmtD(b.date)}</td></tr><tr><td>Hotel</td><td>${esc(HOTEL[b.hotel] || b.hotel || '')}</td></tr><tr><td>Lead traveller</td><td>${esc(b.name)} · ${esc(b.phone)}</td></tr><tr><td>Travellers</td><td>${+b.ad || 0} adult(s) ${+b.ch ? ', ' + b.ch + ' child(ren)' : ''}</td></tr><tr><td>Stage</td><td>${b.cancelled ? 'Cancelled' : STAGES[b.status - 1]}</td></tr><tr><td><b>Total</b></td><td><b>${inr(b.total)}</b></td></tr><tr><td>Paid</td><td>${inr(pd)}</td></tr><tr><td><b>Balance</b></td><td><b>${inr(b.total - pd)}</b></td></tr></table>
+   <table><tr><td>Package</td><td>${esc(pkgTitle(b.pkg, b.pkgTitle))}</td></tr><tr><td>Departure</td><td>${fmtD(b.date)}</td></tr><tr><td>${b.dep ? 'Room sharing' : 'Hotel'}</td><td>${esc(b.dep ? SHARING_LABEL[b.sharing] || b.sharing || '' : HOTEL[b.hotel] || b.hotel || '')}</td></tr><tr><td>Lead traveller</td><td>${esc(b.name)} · ${esc(b.phone)}</td></tr><tr><td>Travellers</td><td>${+b.ad || 0} adult(s) ${+b.ch ? ', ' + b.ch + ' child(ren)' : ''}</td></tr><tr><td>Stage</td><td>${b.cancelled ? 'Cancelled' : STAGES[b.status - 1]}</td></tr><tr><td><b>Total</b></td><td><b>${inr(b.total)}</b></td></tr><tr><td>Paid</td><td>${inr(pd)}</td></tr><tr><td><b>Balance</b></td><td><b>${inr(b.total - pd)}</b></td></tr></table>
    <p><small>TripPartner · www.trippartner.com</small></p><script>onload=()=>print()<\/script>`);
   w.document.close();
 }
@@ -671,22 +690,25 @@ async function proofDrawer(ref, pid, redraw, back) {
    Departures
    ===================================================================== */
 PAGES.departures = async id => {
-  await load('departures');
+  await load('departures', 'bookings');
   const draw = () => {
     const f = F.deps, t = today(), s = f.q.toLowerCase();
     const base = DATA.departures.filter(d => !s || pkgTitle(d.pkg, d.pkgTitle).toLowerCase().includes(s) || String(d.captain || '').toLowerCase().includes(s));
     const rows = (f.tab === 'upcoming' ? base.filter(d => d.date >= t && d.status !== 'Cancelled') : f.tab === 'past' ? base.filter(d => d.date < t) : f.tab === 'cx' ? base.filter(d => d.status === 'Cancelled') : base).slice().sort((a, b) => f.tab === 'past' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
-    const up = base.filter(d => d.date >= t && d.status !== 'Cancelled'), seats = up.reduce((a, d) => a + (+d.seats || 0), 0), bk = up.reduce((a, d) => a + (+d.booked || 0), 0);
+    const up = base.filter(d => d.date >= t && d.status !== 'Cancelled'), seats = up.reduce((a, d) => a + (+d.seats || 0), 0), bk = up.reduce((a, d) => a + depTaken(d), 0);
+    const fromP = r => { const v = Object.values(r.prices || {}); return v.length ? Math.min(...v) : 0; };
     $('#page').innerHTML = `
-     <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))"><div class="kpi"><small>Upcoming departures</small><b class="num">${up.length}</b></div><div class="kpi"><small>Seats on sale</small><b class="num">${seats}</b></div><div class="kpi"><small>Seats booked</small><b class="num">${bk}</b></div><div class="kpi"><small>Average fill</small><b class="num">${seats ? Math.round(bk / seats * 100) : 0}%</b></div></div>
+     <div class="kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))"><div class="kpi"><small>Upcoming departures</small><b class="num">${up.length}</b></div><div class="kpi"><small>Seats on sale</small><b class="num">${seats}</b></div><div class="kpi"><small>Seats taken</small><b class="num">${bk}</b></div><div class="kpi"><small>Average fill</small><b class="num">${seats ? Math.round(bk / seats * 100) : 0}%</b></div><div class="kpi"><small>Trip Partner on</small><b class="num">${up.filter(d => d.partnerOn).length}</b></div></div>
      <div class="toolbar"><div class="tabs">${[['upcoming', 'Upcoming'], ['past', 'Past'], ['cx', 'Cancelled'], ['all', 'All']].map(([k, l]) => `<button aria-pressed="${f.tab === k}" data-tab="${k}">${l}</button>`).join('')}</div><input type="search" id="q" placeholder="Search package or captain" value="${esc(f.q)}" aria-label="Search departures"><span class="sp"></span><button class="btn g" id="csv">${ic('dl')} CSV</button>${can('departures', 'w') ? `<button class="btn" id="add">${ic('plus')} Add departure</button>` : ''}</div>
      ${table({ id: 'deps', rows, open: r => r.id, empty: 'No departures.', cols: [
-       { k: 'date', label: 'Date', sort: true, html: r => `<b class="num">${fmtD(r.date)}</b><small>${r.date >= t ? `in ${daysTo(r.date)} days` : 'departed'}</small>` },
+       { k: 'date', label: 'Dates', sort: true, html: r => `<b class="num">${fmtD(r.date)}</b><small>${r.end ? 'to ' + fmtD(r.end) + ' · ' : ''}${r.date >= t ? `in ${daysTo(r.date)} days` : 'departed'}</small>` },
        { k: 'pkg', label: 'Package', sort: r => pkgTitle(r.pkg, r.pkgTitle), html: r => `<span class="pkgc">${pkgImg(r.pkg)}<span><b>${esc(pkgTitle(r.pkg, r.pkgTitle))}</b><small>${esc((PK(r.pkg) || {}).destName || '')}</small></span></span>` },
-       { k: 'fill', label: 'Seats', sort: r => r.seats ? r.booked / r.seats : 0, html: r => { const f2 = r.seats ? r.booked / r.seats : 0; return `<div style="display:flex;gap:8px;align-items:center"><span class="meter ${f2 >= .75 ? 'hi' : ''}" style="width:90px"><i style="width:${Math.round(f2 * 100)}%"></i></span><span class="num">${r.booked}/${r.seats}</span></div>`; } },
-       { k: 'status', label: 'Status', sort: true, html: r => chip(r.status) },
+       { k: 'price', label: 'From (pp)', cls: 'r', sort: fromP, html: r => fromP(r) ? `<b class="num">${inr(fromP(r))}</b><small>${SHARING.filter(([k]) => (r.prices || {})[k]).map(x => x[1]).join(' · ')}</small>` : '<span class="muted">—</span>' },
+       { k: 'fill', label: 'Seats', sort: r => r.seats ? depTaken(r) / r.seats : 0, html: r => { const tk = depTaken(r), f2 = r.seats ? tk / r.seats : 0; return `<div style="display:flex;gap:8px;align-items:center"><span class="meter ${f2 >= .75 ? 'hi' : ''}" style="width:90px"><i style="width:${Math.min(100, Math.round(f2 * 100))}%"></i></span><span class="num">${tk}/${r.seats}</span></div><small>${r.held != null ? `${r.held} online · ${+r.booked || 0} offline · ${r.left} left` : `${+r.booked || 0} booked`}</small>`; } },
+       { k: 'status', label: 'Status', sort: depState, html: r => `${chip(depState(r))}${r.cutoffOn && r.date >= t ? `<small>Booking closes ${fmtD(r.cutoffOn)}</small>` : ''}` },
+       { k: 'partner', label: 'Trip Partner', sort: r => (r.partnerOn ? 1 : 0), html: r => `${r.partnerOn ? `<span class="st ok">${ic('users')}On</span>` : '<span class="st">Off</span>'}<small>${r.partner === 'on' || r.partner === 'off' ? 'set on this departure' : 'package default'}</small>` },
        { k: 'captain', label: 'Trip captain', sort: true, html: r => esc(r.captain) || '<span class="muted">Not assigned</span>' }] })}
-     <p class="muted" style="font-size:12.5px">Departures are shown on the website’s “Upcoming departures” table when the website is connected to this backend (see README → Connect the website).</p>`;
+     <p class="muted" style="font-size:12.5px">Website bookings take seats automatically (a booking without payment holds its seats for the time set in Site settings → Bookings &amp; seats). “Sold offline” is for seats sold by phone, walk-in or agents. A package with open departures is booked only on its departures.</p>`;
     const pg = $('#page');
     $$('[data-tab]', pg).forEach(b => b.onclick = () => { f.tab = b.dataset.tab; draw(); });
     $('#q').oninput = e => { f.q = e.target.value; clearTimeout(draw.t); draw.t = setTimeout(() => { draw(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250); };
@@ -696,21 +718,53 @@ PAGES.departures = async id => {
   };
   draw(); if (id) depDrawer(id, draw);
 };
+/* CSV built in the browser (one departure's travellers) */
+function csvLocal(name, rows) {
+  const keys = rows.length ? Object.keys(rows[0]) : [];
+  const e = v => { let t = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const blob = new Blob(['﻿' + [keys.join(','), ...rows.map(r => keys.map(k => e(r[k])).join(','))].join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
 function depDrawer(id, redraw) {
-  const d = id ? DATA.departures.find(x => x.id === id) : { pkg: '', date: addDays(today(), 30), seats: 20, booked: 0, status: 'Open', captain: '', note: '' };
+  const d = id ? DATA.departures.find(x => x.id === id) : { pkg: '', date: addDays(today(), 30), end: '', seats: 20, booked: 0, status: 'Open', captain: '', note: '', partner: 'inherit', cutoff: '' };
   if (!d) return fail(new Error('Departure not found'));
   const w = can('departures', 'w'), dis = w ? '' : 'disabled';
+  const bks = id ? (DATA.bookings || []).filter(b => b.dep === id) : [], live = bks.filter(b => !b.cancelled);
+  const P0 = PK(d.pkg), pDef = p => (p ? (p.pa ? 'On' : 'Off') : '—');
   dwClose = () => setHash('#/departures');
-  openDrawer(id ? 'Edit departure' : 'Add departure', `<form id="df" class="fg">
-    <label class="fld full"><span>Package *</span><select name="pkg" required ${dis}><option value="">Choose a package</option>${CAT.packages.map(p => `<option value="${esc(p.id)}" ${p.id === d.pkg ? 'selected' : ''}>${esc(p.title)} · ${p.n}N</option>`).join('')}</select></label>
-    ${fld('Departure date *', 'date', d.date, 'date', 'required ' + dis)}${sel('Status', 'status', DEP_ST, d.status, dis)}${fld('Total seats', 'seats', d.seats, 'number', 'min="1" ' + dis)}${fld('Seats booked', 'booked', d.booked, 'number', 'min="0" ' + dis)}
-    ${fld('Trip captain', 'captain', d.captain, 'text', dis)}${fld('Meeting point / note', 'note', d.note, 'text', dis)}
-    ${w ? `<div class="full acts"><button class="btn" type="submit">${id ? 'Save' : 'Add departure'}</button>${id && can('departures', 'd') ? '<button class="btn d" type="button" id="del">Delete</button>' : ''}</div>` : ''}</form>`, root => {
-    const f = $('#df', root);
-    f.onsubmit = async e => { e.preventDefault(); const x = formData(f); if (!x.pkg || !x.date) return toast('Package and date are required', true); if (+x.booked > +x.seats) return toast('Booked seats cannot exceed total seats', true);
-      x.pkgTitle = pkgTitle(x.pkg); if (x.status !== 'Cancelled') x.status = +x.booked >= +x.seats ? 'Sold out' : x.status === 'Sold out' ? 'Open' : x.status;
-      try { id ? await api.update('departures', id, x) : await api.create('departures', x); toast(id ? 'Departure saved' : 'Departure added'); closeDrawer(); await load('departures'); redraw(); } catch (err) { fail(err); } };
+  openDrawer(id ? 'Departure · ' + pkgTitle(d.pkg, d.pkgTitle) : 'Add departure', `
+   ${id && d.held != null ? `<div class="money"><div><small>Seats taken</small><b class="num">${depTaken(d)}/${d.seats}</b></div><div><small>Left</small><b class="num" style="color:${d.left ? 'var(--green)' : 'var(--red)'}">${d.left}</b></div><div><small>On the website</small><b>${chip(depState(d))}</b></div></div>` : ''}
+   <form id="df" class="fg">
+    <label class="fld full"><span>Package *</span><select name="pkg" required ${dis} ${live.length ? 'disabled title="Move or cancel its bookings before changing the package"' : ''}><option value="">Choose a package</option>${CAT.packages.map(p => `<option value="${esc(p.id)}" ${p.id === d.pkg ? 'selected' : ''}>${esc(p.title)} · ${p.n}N · ${inr(p.price)}</option>`).join('')}</select></label>
+    ${fld('Start date *', 'date', d.date, 'date', 'required ' + dis)}${fld('End date', 'end', d.end || '', 'date', dis)}
+    ${sel('Status', 'status', DEP_ST, DEP_ST.some(x => x[0] === d.status) ? d.status : 'Open', dis)}${fld('Booking closes on', 'cutoff', d.cutoff || '', 'date', dis + ' title="Leave blank to close bookings the number of days before departure set in Site settings"')}
+    ${fld('Total seats', 'seats', d.seats, 'number', 'min="0" ' + dis)}${fld('Sold offline (phone, walk-in, agents)', 'booked', d.booked || 0, 'number', 'min="0" ' + dis)}
+    <div class="full sect"><h4>Price per person by room sharing</h4><p class="muted" style="font-size:12.5px;margin:0">Leave a type blank to not offer it. Double sharing uses the package price when blank.</p></div>
+    ${SHARING.map(([k, l, field]) => fld(`${l} (₹)`, field, d[field] || '', 'number', `min="0" step="1" placeholder="${k === 'double' ? (P0 ? inr(P0.price) + ' (package)' : 'Package price') : 'Not offered'}" data-sh="${k}" ${dis}`)).join('')}
+    <div class="full sect"><h4>Trip Partner</h4></div>
+    ${sel('Trip Partner on this departure', 'partner', [['inherit', `Same as package (${pDef(P0)})`], ['on', 'On — solo travellers can look for a partner'], ['off', 'Off']], d.partner || 'inherit', dis + ' id="dpart"')}
+    ${fld('Trip captain', 'captain', d.captain, 'text', dis)}${fld('Meeting point / note', 'note', d.note, 'text', 'class="full" ' + dis)}
+    ${w ? `<div class="full acts"><button class="btn" type="submit">${id ? 'Save' : 'Add departure'}</button>${id && can('departures', 'd') ? `<button class="btn d" type="button" id="del" ${live.length ? 'disabled title="This departure has bookings"' : ''}>Delete</button>` : ''}</div>` : ''}</form>
+   ${id ? `<div class="sect"><h4>Travellers on this departure <span class="muted num">(${live.reduce((a, b) => a + (+b.ad || 0) + (+b.ch || 0), 0)} in ${live.length} booking${live.length === 1 ? '' : 's'})</span>${live.length ? ' <button class="btn g sm" type="button" id="mcsv" style="float:right">' + ic('dl') + ' CSV</button>' : ''}</h4>
+     ${bks.length ? `<div class="rows">${bks.slice().sort((a, b) => (a.cancelled - b.cancelled) || String(a.created).localeCompare(String(b.created))).map(b => `<a href="#/bookings/${esc(b.id)}"><span class="sp"><b>${esc(b.name)}</b> <span class="num muted">${esc(b.id)}</span><small>${(+b.ad || 0) + (+b.ch || 0)} pax · ${esc(SHARING_LABEL[b.sharing] || b.sharing || '—')} · ${esc(b.phone)}${(+b.total || 0) - paid(b) > 0 ? ' · balance ' + inr((+b.total || 0) - paid(b)) : ' · paid'}</small></span>${b.cancelled ? chip('Cancelled') : holdChip(b) || stageChip(b)}</a>`).join('')}</div>` : '<p class="muted" style="font-size:13px">No bookings yet.</p>'}</div>` : ''}`, root => {
+    const f = $('#df', root), nights = () => (PK(f.pkg.value) || {}).n;
+    let autoEnd = !d.end || (P0 && d.date && d.end === addDays(d.date, P0.n));
+    const syncEnd = () => { const n = nights(); if (autoEnd && f.date.value && n != null) f.end.value = addDays(f.date.value, n); };
+    const syncPkg = () => { const p = PK(f.pkg.value); f.pDouble.placeholder = p ? inr(p.price) + ' (package)' : 'Package price'; $('#dpart', root).options[0].textContent = `Same as package (${pDef(p)})`; syncEnd(); };
+    f.pkg.onchange = syncPkg; f.date.oninput = syncEnd; f.end.oninput = () => { autoEnd = !f.end.value; };
+    if (!id) syncEnd();
+    f.onsubmit = async e => {
+      e.preventDefault(); const x = formData(f);
+      if (live.length) x.pkg = d.pkg;
+      if (!x.pkg || !x.date) return toast('Package and start date are required', true);
+      if (x.end && x.end < x.date) return toast('The trip cannot end before it starts', true);
+      if (x.cutoff && x.cutoff > x.date) return toast('Booking must close on or before the start date', true);
+      if (+x.seats && +x.booked > +x.seats) return toast('Seats sold offline cannot be more than the total seats', true);
+      x.pkgTitle = pkgTitle(x.pkg);
+      try { id ? await api.update('departures', id, x) : await api.create('departures', x); toast(id ? 'Departure saved' : 'Departure added'); closeDrawer(); await load('departures'); redraw(); } catch (err) { fail(err); }
+    };
     const del = $('#del', root); if (del) del.onclick = async () => { if (!confirmInline(del)) return; try { await api.remove('departures', id); toast('Departure deleted'); closeDrawer(); await load('departures'); redraw(); } catch (err) { fail(err); } };
+    const mc = $('#mcsv', root); if (mc) mc.onclick = () => csvLocal(`travellers-${d.pkg}-${d.date}`, live.map(b => ({ Ref: b.id, 'Lead traveller': b.name, Mobile: b.phone, Email: b.email || '', Adults: +b.ad || 0, Children: +b.ch || 0, Sharing: SHARING_LABEL[b.sharing] || b.sharing || '', 'Other travellers': String(b.names || '').replace(/\n/g, '; '), Total: +b.total || 0, Paid: paid(b), Balance: (+b.total || 0) - paid(b), Stage: STAGES[(b.status || 1) - 1], Seats: b.holdUntil == null ? 'Confirmed' : b.holdUntil > Date.now() ? 'Held' : 'Hold expired' })));
   });
 }
 
@@ -928,12 +982,14 @@ PAGES.settings = async () => {
     ${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save settings</button></div>' : ''}
     ${String(s.phone || '').includes('00000') ? `<p class="notice" style="margin-top:12px;background:var(--amber-soft)">${ic('alert')} The phone and WhatsApp numbers are still placeholders. Add your real numbers before going live.</p>` : ''}</form>
    <div style="display:grid;gap:18px;align-content:start">
+    <form class="card" id="bs"><h3>${ic('cal')} Bookings &amp; seats</h3><div class="fg">${fld('Advance at booking (%)', 'advancePct', s.advancePct ?? 20, 'number', 'min="1" max="100" ' + dis)}${fld('Hold seats without payment (minutes)', 'holdMinutes', s.holdMinutes ?? 60, 'number', 'min="5" max="10080" ' + dis)}${fld('Close bookings (days before departure)', 'bookCloseDays', s.bookCloseDays ?? 2, 'number', 'min="0" max="60" ' + dis)}${fld('GST on trips (%)', 'gstPct', s.gstPct ?? 5, 'number', 'min="0" max="28" ' + dis)}</div><p class="muted" style="font-size:12.5px">A website booking on a departure keeps its seats for the hold time; once the customer sends a payment proof (or you record a payment) the seats stay booked until the booking is cancelled. A departure’s own “Booking closes on” date overrides the days-before rule.</p><h3 style="margin-top:14px">${ic('users')} Website menu</h3><div>${chk('Show the old “Travel Partner” menu in the header (the new “Partner Trips” menu is always shown)', 'oldPartnerMenu', !!s.oldPartnerMenu)}</div>${w ? '<div class="acts" style="margin-top:12px"><button class="btn" type="submit">Save</button></div>' : ''}</form>
     <form class="card" id="pw"><h3>${ic('shield')} My password</h3><div class="fg">${fld('Current password', 'current', '', 'password', 'autocomplete="current-password" required')}${fld('New password (8+ characters)', 'next', '', 'password', 'autocomplete="new-password" required minlength="8"')}</div><div class="acts" style="margin-top:12px"><button class="btn g" type="submit">Change password</button></div></form>
     <div class="card"><h3>${ic('gear')} Connect the website</h3><p class="muted" style="font-size:13px;margin-top:0">In the website’s <code>src/data.js</code>, set the backend address and rebuild. Enquiries, bookings, partner profiles and coupons will then flow into this dashboard, and prices, departures and the announcement here will show on the site.</p>
      <pre style="background:var(--surface-2);padding:10px;border-radius:10px;overflow:auto;font-size:12.5px">CONFIG.api = '${esc(siteURL)}/api/public';</pre>
      <p class="muted" style="font-size:12.5px;margin:0">Status: ${MODE === 'live' ? '<span class="st ok">' + ic('check') + 'Backend connected</span>' : '<span class="st warn">' + ic('clock') + 'Demo mode — no backend</span>'}</p></div>
    </div></div>`;
   const sf = $('#sf'); if (w) sf.onsubmit = async e => { e.preventDefault(); const x = formData(sf); x.whatsapp = x.whatsapp.replace(/\D/g, ''); if (x.bankIfsc) x.bankIfsc = x.bankIfsc.toUpperCase(); if (x.payUpi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(x.payUpi)) return toast('UPI ID looks wrong — it should look like name@bank', true); try { await api.update('settings', 'site', x); toast('Settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
+  const bs = $('#bs'); if (w) bs.onsubmit = async e => { e.preventDefault(); const x = formData(bs); for (const k of ['advancePct', 'holdMinutes', 'bookCloseDays', 'gstPct']) if (x[k] === '') return toast('Fill in every number', true); if (!(x.advancePct >= 1 && x.advancePct <= 100)) return toast('Advance must be 1–100%', true); try { await api.update('settings', 'site', x); toast('Booking settings saved'); PAGES.settings(); } catch (err) { fail(err); } };
   $('#pw').onsubmit = async e => { e.preventDefault(); const x = formData(e.target); try { await http('POST', 'auth/password', x); toast('Password changed'); e.target.reset(); } catch (err) { fail(err); } };
 };
 
