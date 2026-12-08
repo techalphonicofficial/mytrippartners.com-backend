@@ -354,7 +354,7 @@ CREATE TABLE IF NOT EXISTS seo_templates (
   title VARCHAR(300) NOT NULL DEFAULT '',
   meta VARCHAR(500) NOT NULL DEFAULT '',
   h1 VARCHAR(300) NOT NULL DEFAULT '',
-  lead TEXT NULL,
+  `lead` TEXT NULL, /* quoted: LEAD is a reserved word in MySQL 8 */
   intro TEXT NULL,
   scope JSON NULL,
   note VARCHAR(500) NULL,
