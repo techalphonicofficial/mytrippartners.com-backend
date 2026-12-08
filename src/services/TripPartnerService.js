@@ -86,6 +86,12 @@ async function myPool(c, poolId, conn, lock) {
 async function poolOfBooking(bookingId, conn) { return repos.partner_pool.findBy('booking', bookingId, conn); }
 
 /* visible open members of a departure: [{ pool, profile, booking }] */
+/* this customer's other active pool entry on the same departure (one booking per traveller and date) */
+async function otherEntry(customerId, depId, exceptPool, conn = getPool()) {
+  const [[r]] = await conn.query("SELECT id, booking_id FROM partner_pool WHERE customer_id=? AND departure_id=? AND status IN ('Open','Matched') AND id<>? LIMIT 1", [customerId, depId, exceptPool || '']);
+  return r || null;
+}
+
 async function openMembers(depId, conn = getPool()) {
   const [rows] = await conn.query(
     `SELECT pl.id AS pool, pr.id AS profile FROM partner_pool pl
@@ -93,8 +99,11 @@ async function openMembers(depId, conn = getPool()) {
        JOIN bookings b ON b.id = pl.booking_id
       WHERE pl.departure_id = ? AND pl.status = 'Open' AND pr.status = 'Approved' AND b.cancelled = 0
       ORDER BY pl.created_at`, [depId]);
-  const out = [];
-  for (const r of rows) out.push({ pool: await repos.partner_pool.get(r.pool, conn), profile: await repos.partner_profiles.get(r.profile, conn) });
+  const out = [], seen = new Set(); /* one entry per traveller (older data may have two bookings of one customer) */
+  for (const r of rows) {
+    const pool = await repos.partner_pool.get(r.pool, conn); if (seen.has(pool.customer)) continue; seen.add(pool.customer);
+    out.push({ pool, profile: await repos.partner_profiles.get(r.profile, conn) });
+  }
   return out;
 }
 
@@ -171,7 +180,7 @@ const TripPartnerService = {
     }
 
     /* open: the other visible members, with the state of any request between us */
-    const members = (await openMembers(b.dep)).filter(x => x.pool.id !== pool.id);
+    const members = (await openMembers(b.dep)).filter(x => x.pool.id !== pool.id && x.pool.customer !== c.id); /* never yourself, even from another booking */
     out.members = members.map(x => {
       const sent = out.sent.find(q => q.pool === x.pool.id && q.status === 'Pending'), got = out.received.find(q => q.pool === x.pool.id && q.status === 'Pending');
       return { pool: x.pool.id, ...publicProfile(x.profile), compatible: P.compatible(prof, x.profile), request: sent ? { id: sent.id, dir: 'sent' } : got ? { id: got.id, dir: 'received' } : null };
@@ -239,6 +248,8 @@ const TripPartnerService = {
     const cur = await poolOfBooking(b.id);
     if (cur && ['Open', 'Matched'].includes(cur.status)) return { pool: { id: cur.id, status: cur.status } };
     if (cur && cur.status === 'Removed') throw forbidden('Our team removed this booking from the partner pool. Please contact support.');
+    const dupe = await otherEntry(c.id, b.dep, cur && cur.id);
+    if (dupe) throw conflict(`You are already in the partner pool for this date with booking ${dupe.booking_id}. One booking per traveller can look for a partner on a date.`);
     const pool = cur ? await repos.partner_pool.update(cur.id, { status: 'Open', dep: b.dep, note: '' }) : await repos.partner_pool.create({ booking: b.id, dep: b.dep, customer: c.id, status: 'Open', note: '' }, 'PL' + uid());
     if (!b.partnerWanted) await repos.bookings.update(b.id, { partnerWanted: true });
     await log(c, 'opened for partner', b.id, `${b.pkgTitle} · ${b.date}${prof.status === 'Approved' ? '' : ' · profile awaiting approval'}`);
@@ -439,6 +450,8 @@ const TripPartnerService = {
       const pool = await poolOfBooking(b.id, conn);
       if (!pool || pool.status !== 'Open') throw badRequest(pool && pool.status === 'Matched' ? 'You already have a partner on this date — a match is final.' : 'Only travellers in the partner pool can move to another date here.');
       const to = S(x.dep, 32); if (to === b.dep) throw badRequest('This is already your date.');
+      const dupe = await otherEntry(c.id, to, pool.id, conn);
+      if (dupe) throw conflict(`You are already in the partner pool on that date with booking ${dupe.booking_id}.`);
       const { dep, state, settings: bs } = await Departures.reserve(conn, to, 1, { exceptBooking: b.id });
       if (dep.pkg !== b.pkg) throw badRequest('You can only move to another date of the same trip.');
       const pkg = await Departures.packageInfo(dep.pkg, conn);
