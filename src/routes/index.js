@@ -13,6 +13,7 @@ function publicRoutes() {
   r.get('/site/version', h(pub.siteVersion)); /* tiny: lets the website keep the full data in memory until it changes */
   r.get('/redirects', h(pub.redirects)); /* read by the website's proxy (cached) */
   r.post('/redirects/hit', h(pub.redirectHit)); /* hit counter for a served redirect */
+  r.get('/departures', rateLimit(120, 60e3, 'deps:'), h(pub.departures)); /* live seats, read by package / booking pages */
   r.use(rateLimit(30, 60e3));
   r.post('/leads', h(pub.createLead));
   r.post('/bookings', h(pub.createBooking));

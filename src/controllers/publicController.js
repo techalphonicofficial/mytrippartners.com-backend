@@ -4,6 +4,7 @@ const PartnerService = require('../services/PartnerService');
 const CatalogService = require('../services/CatalogService');
 const SiteDataService = require('../services/SiteDataService');
 const SeoService = require('../services/SeoService');
+const DepartureService = require('../services/DepartureService');
 
 module.exports = {
   createLead: async (req, res) => res.json(await BookingService.createLead(req.body || {})),
@@ -27,4 +28,9 @@ module.exports = {
   async redirects(req, res) { res.set('Cache-Control', 'public, max-age=30'); res.json(await SeoService.publicRedirects()); },
   redirectHit: async (req, res) => res.json(await SeoService.hitByPath((req.body || {}).from)),
   async catalog(req, res) { res.set('Cache-Control', 'public, max-age=60'); res.json(await CatalogService.publicCatalog()); },
+  /* upcoming departures with live seats (?pkg=<package id>, or all packages) — never cached: seats change with every booking */
+  async departures(req, res) {
+    res.set('Cache-Control', 'no-store');
+    res.json(await DepartureService.publicList({ pkg: String(req.query.pkg || '').slice(0, 80) || undefined }));
+  },
 };

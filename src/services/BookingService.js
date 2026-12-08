@@ -1,10 +1,46 @@
 /* Enquiries (leads), booking requests, customer booking status and payment proofs. */
 const { transaction } = require('../db/pool');
 const { repos } = require('../repositories/RecordRepository');
-const { now, uid, S, N, phoneOk, samePhone, mask, inr } = require('../utils/common');
+const { now, uid, S, N, phoneOk, samePhone, mask, inr, isDate } = require('../utils/common');
 const { badRequest, notFound, conflict } = require('../utils/errors');
+const { SHARING_KEYS } = require('../content/departureRules');
 const Activity = require('./ActivityService');
 const FileStorage = require('./FileStorage');
+const Departures = require('./DepartureService');
+
+/* ---------- price (same rules as the website's price summary, lib/booking/calc.js) ---------- */
+const HOTEL_MULT = { std: 1, dlx: 1.25, prm: 1.6 };
+const r100 = v => Math.round(v / 100) * 100;
+/* departure booking: pp = per-person price of the chosen sharing type × adults.
+   free-date booking: package price × hotel factor; children 70%; an odd adult pays a 40% single-room supplement. */
+function quote({ pp, price = 0, hotel = 'std', ad = 1, ch = 0, cpct = 0, settings }) {
+  let unit, gross;
+  if (pp) { unit = pp; gross = pp * ad; }
+  else { unit = r100(price * (HOTEL_MULT[hotel] || 1)); gross = unit * ad + r100(unit * 0.7) * ch + (ad % 2 === 1 ? r100(unit * 0.4) : 0); }
+  const disc = cpct ? Math.round(gross * cpct / 100) : 0, sub = gross - disc, gst = Math.round(sub * settings.gstPct / 100), total = sub + gst;
+  return { unit, gross, disc, sub, gst, total, adv: Math.min(total, r100(total * settings.advancePct / 100)) };
+}
+const withinDays = (date, max) => Math.round((new Date(date + 'T00:00:00') - new Date()) / 864e5) <= max;
+/* coupon as the server sees it (date = null: the caller checks maxDays itself) */
+async function couponFor(code, date) {
+  const K = S(code, 30).toUpperCase(); if (!K) return { ok: false };
+  const c = await repos.coupons.findBy('code', K);
+  if (!c || !c.active || (c.validTill && c.validTill < new Date().toISOString().slice(0, 10))) return { ok: false };
+  if (date && c.maxDays && !withinDays(date, c.maxDays)) return { ok: false };
+  return { ok: true, code: K, pct: +c.pct || 0, maxDays: +c.maxDays || 0 };
+}
+
+/* Once money arrives (proof sent, payment recorded) a departure booking keeps its seats until cancelled.
+   If its seat hold had already run out and the seats were taken meanwhile, the seat is still kept (the customer has paid)
+   but staff get a note to sort it out. Returns the patch to apply (inside the caller's transaction). */
+async function keepSeats(conn, b, by, notes) {
+  if (!b.dep || b.holdUntil == null || b.cancelled) return {};
+  if (b.holdUntil <= Date.now()) {
+    try { await Departures.reserve(conn, b.dep, (+b.ad || 0) + (+b.ch || 0), { exceptBooking: b.id, staff: true }); }
+    catch (e) { if (e.status !== 409 && e.status !== 404) throw e; notes.push({ at: now(), by, text: `⚠ Seat hold had expired and the departure has no free seats now (${e.message}). Move this booking or add seats.` }); }
+  }
+  return { holdUntil: null };
+}
 
 const PROOF_MODES = ['UPI', 'Bank transfer', 'Other'];
 const NOT_FOUND = 'Booking not found. Check the booking reference and the mobile number used for booking.';
@@ -14,6 +50,7 @@ const paidOf = b => (b.payments || []).reduce((a, p) => a + (+p.amount || 0), 0)
 /* what the customer may see about their booking */
 const publicBooking = b => ({
   ref: b.id, status: b.status, paid: paidOf(b), total: b.total, adv: b.adv, pkg: b.pkg, pkgTitle: b.pkgTitle, date: b.date, from: b.from, hotel: b.hotel,
+  dep: b.dep || '', sharing: b.sharing || '', holdUntil: b.holdUntil || null,
   ad: b.ad, ch: b.ch, inf: b.inf, name: String(b.name || '').split(' ')[0], cancelled: !!b.cancelled,
   proofs: (b.proofs || []).map(p => ({ id: p.id, amount: p.amount, approved: p.approvedAmount, mode: p.mode, utr: mask(p.utr), paidAt: p.paidAt, at: p.at, status: p.status, reason: p.reason || '', receipt: p.receipt || '' })),
   payments: (b.payments || []).map(p => ({ amount: p.amount, mode: p.mode, at: p.at, ref: mask(p.ref), receipt: p.receipt || '' })),
@@ -28,7 +65,7 @@ async function utrUsed(utr, conn) {
 }
 
 const BookingService = {
-  publicBooking, paidOf,
+  publicBooking, paidOf, keepSeats,
 
   async createLead(b) {
     if (!S(b.name) || !phoneOk(b.phone)) throw badRequest('Name and a valid mobile number are required.');
@@ -37,16 +74,48 @@ const BookingService = {
     return { ok: true, id: l.id };
   },
 
+  quote,
+
+  /* Website booking. The price is always worked out here; totals sent by the browser are ignored.
+     - Package with open departures: the customer books one departure (b.dep) and a sharing type; its seats are
+       reserved in the same transaction (seat hold for `holdMinutes`, kept once a payment proof is sent or a payment recorded).
+     - Package without departures: the original request with a free date and hotel category. */
   async createBooking(b) {
     if (!S(b.name) || !phoneOk(b.phone) || !S(b.pkg)) throw badRequest('Package, name and a valid mobile number are required.');
     const ref = /^TP\d{2}[A-Z0-9]{5}$/.test(b.ref || '') && !(await repos.bookings.exists(b.ref)) ? b.ref : 'TP' + String(new Date().getFullYear()).slice(2) + uid().slice(0, 5);
-    const bk = await repos.bookings.create({
-      pkg: S(b.pkg, 80), pkgTitle: S(b.pkgTitle, 160), date: S(b.date, 10), from: S(b.from, 60), hotel: S(b.hotel, 10), ad: N(b.ad, 1, 50), ch: N(b.ch, 0, 20), inf: N(b.inf, 0, 10),
+    const ad = N(b.ad, 1, 50), base = {
       name: S(b.name, 80), phone: S(b.phone, 20), email: S(b.email, 120), names: S(b.names, 1000), addons: (Array.isArray(b.addons) ? b.addons : []).map(x => S(x, 30)).slice(0, 10),
-      notes: S(b.notes, 1000), pay: S(b.pay, 10), coupon: S(b.coupon, 20), total: N(b.total), adv: N(b.adv), status: 1, cancelled: false, payments: [], proofs: [], staffNotes: [], quoteConfirmed: false,
-    }, ref);
-    await Activity.log(null, 'new booking request', 'bookings', bk.id, bk.pkgTitle);
-    return { ok: true, ref: bk.id };
+      from: S(b.from, 60), notes: S(b.notes, 1000), pay: S(b.pay, 10), status: 1, cancelled: false, payments: [], proofs: [], staffNotes: [], quoteConfirmed: false,
+    };
+    const depId = S(b.dep, 32);
+    let bk;
+    if (depId) {
+      const sharing = SHARING_KEYS.includes(b.sharing) ? b.sharing : '';
+      if (+b.ch || +b.inf) throw badRequest('Group departures are for adults (18+). For a family trip with children, send us an enquiry.');
+      const cp = await couponFor(b.coupon, null); /* date-limited coupons are checked against the departure below */
+      bk = await transaction(async conn => {
+        const { dep, pkg, state, settings } = await Departures.reserve(conn, depId, ad);
+        if (dep.pkg !== S(b.pkg, 80)) throw badRequest('This departure belongs to another trip. Please reload the page.');
+        if (!sharing || !state.prices[sharing]) throw badRequest('Please choose one of the room-sharing options offered for this departure.');
+        const c = cp.ok && (!cp.maxDays || withinDays(dep.date, cp.maxDays)) ? cp : null;
+        const q = quote({ pp: state.prices[sharing], ad, cpct: c ? c.pct : 0, settings });
+        return repos.bookings.create({
+          ...base, pkg: dep.pkg, pkgTitle: pkg.title, dep: dep.id, date: dep.date, hotel: '', sharing, ad, ch: 0, inf: 0,
+          coupon: c ? c.code : '', total: q.total, adv: q.adv, holdUntil: Date.now() + settings.holdMinutes * 60e3,
+        }, ref, conn);
+      });
+    } else {
+      const pkg = await Departures.packageInfo(S(b.pkg, 80));
+      if (!pkg || !pkg.active) throw badRequest('This trip is not open for online booking. Please send us an enquiry.');
+      if (await Departures.hasOpenDepartures(pkg.id)) throw badRequest('This trip runs on fixed departures. Please choose one of the dates shown.');
+      const date = S(b.date, 10), settings = await Departures.settings(), ch = N(b.ch, 0, 20), hotel = HOTEL_MULT[b.hotel] ? b.hotel : 'std';
+      if (!isDate(date)) throw badRequest('Please choose a departure date.');
+      const cp = await couponFor(b.coupon, date);
+      const q = quote({ price: pkg.price, hotel, ad, ch, cpct: cp.ok ? cp.pct : 0, settings });
+      bk = await repos.bookings.create({ ...base, pkg: pkg.id, pkgTitle: pkg.title, date, hotel, ad, ch, inf: N(b.inf, 0, 10), coupon: cp.ok ? cp.code : '', total: q.total, adv: q.adv }, ref);
+    }
+    await Activity.log(null, 'new booking request', 'bookings', bk.id, bk.pkgTitle + (bk.dep ? ` · ${bk.date} · ${bk.sharing}` : ''));
+    return { ok: true, ref: bk.id, total: bk.total, adv: bk.adv, coupon: bk.coupon, holdUntil: bk.holdUntil || null };
   },
 
   async statusFor(ref, phone) {
@@ -77,7 +146,8 @@ const BookingService = {
       file = id + '.' + ext;
       FileStorage.save('payments', b.id, file, buf); saved = b.id;
       const pr = { id, amount, mode, utr, paidAt, payer: S(x.payer, 80), app: S(x.app, 30), note: S(x.note, 300), file, size: buf.length, type: ext, status: 'Pending', at: now() };
-      const upd = await repos.bookings.update(b.id, { proofs: [...proofs, pr] }, conn);
+      const notes = [...(b.staffNotes || [])], seat = await keepSeats(conn, b, 'System', notes);
+      const upd = await repos.bookings.update(b.id, { proofs: [...proofs, pr], ...seat, ...(notes.length > (b.staffNotes || []).length ? { staffNotes: notes } : {}) }, conn);
       await Activity.log(null, 'payment proof submitted', 'bookings', b.id, `${inr(amount)} · ${mode} · UTR ${mask(utr)}`, conn);
       return { ok: true, id, booking: publicBooking(upd) };
     }).catch(e => { if (saved) FileStorage.remove('payments', saved, file); throw e; });
@@ -98,6 +168,7 @@ const BookingService = {
         patch.payments = [...(b.payments || []), { at: pr.paidAt, amount: amt, mode: pr.mode, ref: pr.utr, by: staff.name, proof: pr.id, receipt }];
         const np = patch.payments.reduce((a, p) => a + (+p.amount || 0), 0);
         if (!b.cancelled && b.status < 3 && np >= (+b.adv || 0)) patch.status = 3;
+        Object.assign(patch, await keepSeats(conn, b, staff.name, notes));
         notes.push({ at, by: staff.name, text: `Payment proof ${pr.id} approved — ₹${amt.toLocaleString('en-IN')} (${receipt})` });
       } else if (x.action === 'reject') {
         const reason = S(x.reason, 200); if (!reason) throw badRequest('Give a reason so the customer knows what to fix.');
